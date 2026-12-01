@@ -1,3 +1,3 @@
-"""Inventário, classificação e simulação local do Reorganizator Pro."""
+"""Inventário, classificação, simulação e interface local do Reorganizator Pro."""
 
-__version__ = "0.1.0.dev6"
+__version__ = "0.1.0.dev7"

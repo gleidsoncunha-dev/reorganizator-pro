@@ -1,0 +1,235 @@
+"""Diálogos da interface. A janela recebe uma instância e os testes a substituem."""
+
+from pathlib import Path
+
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+)
+
+
+class Dialogs:
+    def __init__(self, parent=None):
+        self.parent = parent
+
+    def error(self, title, message):
+        QMessageBox.warning(self.parent, title, message)
+
+    def info(self, title, message):
+        QMessageBox.information(self.parent, title, message)
+
+    def confirm(self, title, message, accept="Confirmar"):
+        box = QMessageBox(QMessageBox.Question, title, message, parent=self.parent)
+        accept_button = box.addButton(accept, QMessageBox.AcceptRole)
+        cancel = box.addButton("Cancelar", QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is accept_button
+
+    def open_file(self, title, pattern):
+        path, _ = QFileDialog.getOpenFileName(self.parent, title, "", pattern)
+        return Path(path) if path else None
+
+    def open_directory(self, title):
+        path = QFileDialog.getExistingDirectory(self.parent, title)
+        return Path(path) if path else None
+
+    def save_file(self, title, pattern, suggestion=""):
+        path, _ = QFileDialog.getSaveFileName(
+            self.parent,
+            title,
+            suggestion,
+            pattern,
+            options=QFileDialog.DontConfirmOverwrite,
+        )
+        return Path(path) if path else None
+
+    def text(self, title, prompt, default=""):
+        value, accepted = QInputDialog.getText(
+            self.parent, title, prompt, QLineEdit.Normal, default
+        )
+        return value if accepted else None
+
+    def simulation_options(self):
+        dialog = SimulationDialog(self.parent)
+        return dialog.options() if dialog.exec() == QDialog.Accepted else None
+
+    def hash_limits(self):
+        dialog = HashDialog(self.parent)
+        return dialog.limits() if dialog.exec() == QDialog.Accepted else None
+
+    def export_options(self):
+        dialog = ExportDialog(self.parent)
+        return dialog.options() if dialog.exec() == QDialog.Accepted else None
+
+
+def _buttons(dialog, accept):
+    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    buttons.button(QDialogButtonBox.Ok).setText(accept)
+    buttons.button(QDialogButtonBox.Cancel).setText("Cancelar")
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    return buttons
+
+
+class SimulationDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Simular plano")
+        layout = QVBoxLayout(self)
+        layout.addWidget(
+            QLabel(
+                "A simulação lista operações hipotéticas. Nenhum arquivo ou "
+                "diretório é criado, movido ou alterado."
+            )
+        )
+        states = QGroupBox("Estados de proposta")
+        states_layout = QHBoxLayout(states)
+        self.states = {}
+        for key, name, checked in (
+            ("alta", "&Alta", True),
+            ("conferencia", "&Conferência", True),
+            ("manual", "&Manual", False),
+        ):
+            box = QCheckBox(name)
+            box.setChecked(checked)
+            self.states[key] = box
+            states_layout.addWidget(box)
+        layout.addWidget(states)
+        kinds = QGroupBox("Tipos de item")
+        kinds_layout = QHBoxLayout(kinds)
+        self.kinds = {}
+        for key, name, checked in (
+            ("arquivo", "A&rquivos", True),
+            ("diretorio", "&Pastas", False),
+        ):
+            box = QCheckBox(name)
+            box.setChecked(checked)
+            self.kinds[key] = box
+            kinds_layout.addWidget(box)
+        layout.addWidget(kinds)
+        destination = QHBoxLayout()
+        self.destination = QLineEdit()
+        self.destination.setPlaceholderText("Padrão: a própria raiz da origem")
+        self.destination.setAccessibleName("Raiz de destino")
+        choose = QPushButton("Escolher &destino…")
+        choose.clicked.connect(self._choose)
+        destination.addWidget(self.destination, 1)
+        destination.addWidget(choose)
+        layout.addWidget(QLabel("Raiz de destino"))
+        layout.addLayout(destination)
+        self.warning = QLabel()
+        self.warning.setWordWrap(True)
+        layout.addWidget(self.warning)
+        layout.addWidget(_buttons(self, "Simular"))
+
+    def _choose(self):
+        path = QFileDialog.getExistingDirectory(self, "Raiz de destino")
+        if path:
+            self.destination.setText(path)
+
+    def accept(self):
+        if not any(box.isChecked() for box in self.states.values()):
+            self.warning.setText("Escolha ao menos um estado de proposta.")
+            return
+        if not any(box.isChecked() for box in self.kinds.values()):
+            self.warning.setText("Escolha ao menos um tipo de item.")
+            return
+        super().accept()
+
+    def options(self):
+        destination = self.destination.text().strip()
+        return {
+            "states": tuple(key for key, box in self.states.items() if box.isChecked()),
+            "kinds": tuple(key for key, box in self.kinds.items() if box.isChecked()),
+            "destination": Path(destination) if destination else None,
+        }
+
+
+class HashDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Calcular hash")
+        layout = QVBoxLayout(self)
+        note = QLabel(
+            "O hash lê o conteúdo de arquivos regulares, locais e com o mesmo "
+            "tamanho, dentro do orçamento abaixo. Arquivos somente na nuvem, "
+            "nativos, atalhos e excluídos ficam fora."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        form = QFormLayout()
+        self.megabytes = QSpinBox()
+        self.megabytes.setRange(1, 4096)
+        self.megabytes.setValue(64)
+        self.megabytes.setSuffix(" MiB")
+        self.files = QSpinBox()
+        self.files.setRange(1, 1000)
+        self.files.setValue(100)
+        form.addRow("Limite de &leitura", self.megabytes)
+        form.addRow("Limite de &arquivos", self.files)
+        layout.addLayout(form)
+        layout.addWidget(_buttons(self, "Calcular"))
+
+    def limits(self):
+        return self.megabytes.value() * 1024 * 1024, self.files.value()
+
+
+class ExportDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Exportar plano")
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        self.kind = QComboBox()
+        for key, name in (("xlsx", "XLSX"), ("csv", "CSV"), ("json", "JSON")):
+            self.kind.addItem(name, key)
+        form.addRow("&Formato", self.kind)
+        layout.addLayout(form)
+        output = QHBoxLayout()
+        self.output = QLineEdit()
+        self.output.setPlaceholderText("Padrão: pasta exportacoes do catálogo")
+        self.output.setAccessibleName("Arquivo de saída")
+        choose = QPushButton("&Salvar como…")
+        choose.clicked.connect(self._choose)
+        output.addWidget(self.output, 1)
+        output.addWidget(choose)
+        layout.addLayout(output)
+        note = QLabel(
+            "A saída precisa ficar em pasta local com permissões privadas, fora de "
+            "repositórios Git e das raízes do plano. Arquivos existentes não são "
+            "substituídos."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        layout.addWidget(_buttons(self, "Exportar"))
+
+    def _choose(self):
+        kind = self.kind.currentData()
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Salvar exportação",
+            "",
+            f"{kind.upper()} (*.{kind})",
+            options=QFileDialog.DontConfirmOverwrite,
+        )
+        if path:
+            self.output.setText(path)
+
+    def options(self):
+        output = self.output.text().strip()
+        return self.kind.currentData(), Path(output) if output else None

@@ -1,6 +1,6 @@
 # Reorganizator Pro
 
-Inventário, classificação e simulação documental local para Windows x64 com Python 3.14. O aplicativo importa mapas, varre origens autorizadas, registra propostas de organização, apresenta indícios de duplicidade e simula o plano de reorganização com revisão e exportação. Propostas, planos e revisões ficam no catálogo local.
+Inventário, classificação e simulação documental local para Windows x64 com Python 3.14, com linha de comando e interface gráfica PySide6. O aplicativo importa mapas, varre origens autorizadas, registra propostas de organização, apresenta indícios de duplicidade e simula o plano de reorganização com revisão e exportação. Propostas, planos e revisões ficam no catálogo local.
 
 ## Executar no PowerShell
 
@@ -94,6 +94,25 @@ Bloqueios impedem a aprovação. Entre eles estão destino existente, destinos s
 
 `exportar` grava CSV, JSON ou XLSX em `exportacoes`, dentro da pasta do catálogo. Com `--saida`, aceita um arquivo novo em pasta local com permissões privadas, fora de repositórios Git e das raízes do plano. Arquivos existentes não são substituídos. CSV e XLSX neutralizam textos iniciados por `=`, `+`, `-`, `@`, tabulação ou quebra de linha com um apóstrofo. O JSON mantém os valores originais. Componentes cobertos pela política de exclusões aparecem como `[protegido]`. Tamanhos ausentes aparecem como `desconhecido`.
 
+## Interface gráfica
+
+A interface PySide6 reúne o mesmo fluxo em uma janela: inventário, classificação, simulação, revisão e exportação. Ela usa o mesmo catálogo da linha de comando e as mesmas regras de leitura. Nenhuma tela cria, move, renomeia ou exclui arquivos na origem ou no destino.
+
+```powershell
+& $reorganizatorPython -m reorganizator.ui
+& $reorganizatorPython -m reorganizator.ui --catalogo 'C:\Dados\ReorganizatorPro'
+```
+
+Após a instalação, o atalho `reorganizator-interface` abre a mesma janela sem console. A barra superior escolhe o inventário, a classificação e o plano. As abas seguem o fluxo.
+
+- **Painel.** Importa mapas TXT, varre uma origem confirmada, pausa e retoma a varredura, classifica, consulta duplicidades, calcula hash com orçamento e simula planos. Os totais incluem arquivos, pastas, bytes conhecidos, profundidade, propostas por estado, duplicidades, conflitos e decisões. No modo mapa, bytes e pastas vazias aparecem como indisponíveis.
+- **Explorador e comparador.** Mostra a árvore atual e a proposta lado a lado, com expansão sob demanda e páginas de 200 itens. A proposta usa os destinos do plano escolhido ou, sem plano, os da classificação. A busca encontra arquivos e pastas pelo nome.
+- **Classificação.** Lista propostas com filtros por estado, cliente, departamento, exercício, competência, categoria e caminho. O painel inferior mostra justificativas, marcadores e confiança.
+- **Operações.** Lista as operações do plano com situação, decisão, bloqueios e riscos. Permite revalidar, aprovar ou rejeitar a seleção ou o plano inteiro, ajustar um destino e exportar CSV, JSON ou XLSX. A aprovação revalida o plano, mostra a prévia com o código `revisao_plano` e só grava após a confirmação. O histórico mostra as revisões de cada operação.
+- **Configurações.** Mostra o catálogo e permite abrir outro. Escolhe a pasta de regras YAML e o cadastro, valida os arquivos e mostra as alterações em relação às regras padrão antes de ativá-las para a próxima classificação. Também mostra a política de exclusões. As escolhas valem para a sessão.
+
+A pausa interrompe a pasta em leitura, que volta para a fila. Fechar a janela durante a varredura tem o mesmo efeito. As consultas usam uma conexão de leitura separada da conexão de trabalho e continuam respondendo durante a varredura. O visual usa base de 16 px, tons de cinza, foco visível e atalhos: `Ctrl+1` a `Ctrl+5` trocam de aba e `F5` atualiza.
+
 ## Verificar o lote
 
 ```powershell
@@ -102,4 +121,4 @@ Bloqueios impedem a aprovação. Entre eles estão destino existente, destinos s
 & $reorganizatorPython -m ruff format --check .
 ```
 
-O [roadmap](ROADMAP.md) registra a validação e os próximos marcos, incluindo a homologação no provedor e a interface gráfica.
+O [roadmap](ROADMAP.md) registra a validação e os próximos marcos, incluindo a homologação no provedor, a homologação visual da interface e o instalador Windows.

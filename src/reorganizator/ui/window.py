@@ -1,0 +1,504 @@
+"""Janela principal: contexto de trabalho, tarefas e páginas."""
+
+from dataclasses import dataclass
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QProgressBar,
+    QPushButton,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import __version__, browse
+from . import jobs, text
+from .dialogs import Dialogs
+from .pages import (
+    ClassificationPage,
+    DashboardPage,
+    ExplorerPage,
+    OperationsPage,
+    SettingsPage,
+)
+from .tasks import Catalog
+
+LATEST = "mais_recente"
+
+NOTICE = (
+    "Edição somente leitura: nenhum fluxo cria, move, renomeia ou exclui arquivos "
+    "na origem ou no destino. O disco é consultado só por metadados, exceto no "
+    "cálculo de hash autorizado."
+)
+
+
+@dataclass(frozen=True)
+class Context:
+    inventory: int | None = None
+    classification: int | None = None
+    plan: int | None = None
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, directory, dialogs=None):
+        super().__init__()
+        self.setWindowTitle(f"Reorganizator Pro {__version__}")
+        self.dialogs = dialogs or Dialogs(self)
+        self.catalog = None
+        self.directory = None
+        self.overview = None
+        self.context = Context()
+        self.rules = None
+        self.register = None
+        self.duplicate_totals = {}
+        self._prefer = {}
+        self._scanning = False
+        self._announced_scan = None
+        self._closing = False
+
+        central = QWidget()
+        layout = QVBoxLayout(central)
+        notice = QLabel(NOTICE)
+        notice.setObjectName("notice")
+        notice.setWordWrap(True)
+        layout.addWidget(notice)
+
+        bar = QHBoxLayout()
+        self.inventory_combo = QComboBox()
+        self.classification_combo = QComboBox()
+        self.plan_combo = QComboBox()
+        for name, combo in (
+            ("&Inventário", self.inventory_combo),
+            ("C&lassificação", self.classification_combo),
+            ("&Plano", self.plan_combo),
+        ):
+            caption = QLabel(name)
+            caption.setBuddy(combo)
+            combo.setAccessibleName(name.replace("&", ""))
+            combo.setMinimumContentsLength(18)
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            bar.addWidget(caption)
+            bar.addWidget(combo, 1)
+        self.inventory_combo.currentIndexChanged.connect(self._inventory_changed)
+        self.classification_combo.currentIndexChanged.connect(
+            self._classification_changed
+        )
+        self.plan_combo.currentIndexChanged.connect(self._plan_changed)
+        refresh = QPushButton("Atualizar (F5)")
+        refresh.clicked.connect(self.refresh)
+        bar.addWidget(refresh)
+        layout.addLayout(bar)
+
+        self.tabs = QTabWidget()
+        self.dashboard = DashboardPage(self)
+        self.explorer = ExplorerPage(self)
+        self.classification_page = ClassificationPage(self)
+        self.operations = OperationsPage(self)
+        self.settings = SettingsPage(self)
+        for page, title in (
+            (self.dashboard, "Painel"),
+            (self.explorer, "Explorador e comparador"),
+            (self.classification_page, "Classificação"),
+            (self.operations, "Operações"),
+            (self.settings, "Configurações"),
+        ):
+            self.tabs.addTab(page, title)
+        layout.addWidget(self.tabs, 1)
+        self.setCentralWidget(central)
+
+        self.status_label = QLabel("Abrindo o catálogo…")
+        self.status_label.setAccessibleName("Situação")
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setMaximumWidth(160)
+        self.progress.setVisible(False)
+        self.progress.setAccessibleName("Tarefa em andamento")
+        self.statusBar().addWidget(self.status_label, 1)
+        self.statusBar().addPermanentWidget(self.progress)
+
+        for number in range(self.tabs.count()):
+            shortcut = QShortcut(QKeySequence(f"Ctrl+{number + 1}"), self)
+            shortcut.activated.connect(
+                lambda number=number: self.tabs.setCurrentIndex(number)
+            )
+        QShortcut(QKeySequence(Qt.Key_F5), self).activated.connect(self.refresh)
+        self.resize(1280, 860)
+        self.open_catalog(directory)
+
+    # Catálogo e contexto
+    def open_catalog(self, directory):
+        catalog = Catalog(directory, self)
+        catalog.ready.connect(self._ready)
+        catalog.failed.connect(self._catalog_failed)
+        catalog.busy_changed.connect(self._busy_changed)
+        self.catalog = catalog
+        self.directory = directory
+        self.overview = None
+        self.duplicate_totals = {}
+        self.context = Context()
+        for page in (self.explorer, self.classification_page, self.operations):
+            page.set_catalog(catalog)
+        self.settings.set_catalog_path(directory)
+        self._update_actions()
+        self.status("Abrindo o catálogo…")
+        catalog.start()
+
+    def choose_catalog(self):
+        if self.catalog is not None and self.catalog.busy:
+            self.dialogs.error("Catálogo", "Aguarde a tarefa em andamento.")
+            return
+        path = self.dialogs.open_directory("Pasta do catálogo")
+        if path is None:
+            return
+        if self.catalog is not None:
+            self.catalog.close()
+            self.catalog.deleteLater()
+        self.open_catalog(path)
+
+    def _ready(self):
+        self.status("Catálogo aberto.")
+        self.refresh()
+
+    def _catalog_failed(self, message):
+        self.status("Catálogo indisponível.")
+        self.dialogs.error("Catálogo", message)
+
+    def refresh(self):
+        if self.catalog is None:
+            return
+        self.catalog.read(
+            browse.catalog_overview, on_result=self._overview, on_error=self.show_error
+        )
+
+    def _overview(self, overview):
+        previous = self.context if self.overview is not None else Context(*[LATEST] * 3)
+        self.overview = overview
+        inventory = self._prefer.pop("inventory", previous.inventory)
+        classification = self._prefer.pop("classification", previous.classification)
+        plan = self._prefer.pop("plan", previous.plan)
+        self._fill(
+            self.inventory_combo,
+            [
+                (
+                    (
+                        f"{row['id']} · {text.label(row['kind'])} · "
+                        f"{text.label(row['status'])} · {row['source']}"
+                    ),
+                    row["id"],
+                )
+                for row in overview["inventarios"]
+            ],
+            inventory,
+            "Nenhum inventário",
+        )
+        self._fill_classifications(classification)
+        self._fill_plans(plan)
+        self._apply_context(force=True)
+
+    def _fill(self, combo, entries, selected, empty):
+        combo.blockSignals(True)
+        combo.clear()
+        if not entries:
+            combo.addItem(empty, None)
+        else:
+            if combo is not self.inventory_combo:
+                combo.addItem(empty, None)
+            for name, value in entries:
+                combo.addItem(name, value)
+            first = 0 if combo is self.inventory_combo else 1
+            if selected is None:
+                position = 0
+            elif selected == LATEST:
+                position = first
+            else:
+                position = combo.findData(selected)
+                position = first if position < 0 else position
+            combo.setCurrentIndex(position)
+        combo.setEnabled(bool(entries))
+        combo.blockSignals(False)
+
+    def _fill_classifications(self, selected):
+        inventory = self.inventory_combo.currentData()
+        entries = [
+            (
+                (
+                    f"{row['id']} · revisão {row['revision'][:8]} · "
+                    f"{text.local_time(row['created_at'])}"
+                ),
+                row["id"],
+            )
+            for row in (self.overview or {}).get("classificacoes", [])
+            if row["inventory_id"] == inventory
+        ]
+        self._fill(self.classification_combo, entries, selected, "Sem classificação")
+
+    def _fill_plans(self, selected):
+        classification = self.classification_combo.currentData()
+        entries = [
+            (
+                (
+                    f"{row['id']} · revisão {row['plan_revision']} · "
+                    f"{text.label(row['verification'])} · {text.local_time(row['created_at'])}"
+                ),
+                row["id"],
+            )
+            for row in (self.overview or {}).get("planos", [])
+            if row["classification_id"] == classification
+        ]
+        self._fill(self.plan_combo, entries, selected, "Sem plano")
+
+    def _inventory_changed(self):
+        self._fill_classifications(LATEST)
+        self._fill_plans(LATEST)
+        self._apply_context()
+
+    def _classification_changed(self):
+        self._fill_plans(LATEST)
+        self._apply_context()
+
+    def _plan_changed(self):
+        self._apply_context()
+
+    def _apply_context(self, force=False):
+        context = Context(
+            self.inventory_combo.currentData(),
+            self.classification_combo.currentData(),
+            self.plan_combo.currentData(),
+        )
+        changed = context != self.context
+        self.context = context
+        self._update_actions()
+        if changed or force:
+            # Uma atualização completa (F5 ou fim de tarefa) recarrega todas as
+            # páginas, porque o catálogo pode ter recebido dados novos.
+            for page in (
+                self.dashboard,
+                self.explorer,
+                self.classification_page,
+                self.operations,
+            ):
+                page.set_context(context)
+
+    @property
+    def scan_pending(self):
+        return any(
+            row["kind"] == "varredura" and row["status"] == "em_andamento"
+            for row in (self.overview or {}).get("inventarios", [])
+        )
+
+    def _update_actions(self):
+        busy = self.catalog is None or self.catalog.busy or self.overview is None
+        self.dashboard.update_actions(
+            busy, self.context, self.scan_pending, self._scanning
+        )
+        self.operations.update_actions(busy, self.context)
+        self.settings.update_actions(self.catalog is not None and self.catalog.busy)
+
+    def _busy_changed(self, busy):
+        self.progress.setVisible(busy)
+        if not busy:
+            self._scanning = False
+        self._update_actions()
+
+    # Mensagens
+    def status(self, message):
+        self.status_label.setText(message)
+
+    def show_error(self, message):
+        self.status(message)
+        if not self._closing:
+            self.dialogs.error("Reorganizator Pro", message)
+
+    # Tarefas
+    def run_task(
+        self, description, fn, *args, on_result=None, on_progress=None, **kwargs
+    ):
+        if self.catalog is None or self.catalog.busy:
+            self.dialogs.error(
+                "Tarefa em andamento", "Aguarde a tarefa atual terminar."
+            )
+            return False
+
+        def finished(result):
+            self.status(f"{description}: concluído.")
+            if on_result is not None:
+                on_result(result)
+
+        def failed(message):
+            self.status(f"{description}: não concluído.")
+            self.show_error(message)
+            self.refresh()
+
+        self.status(f"{description}…")
+        self.catalog.run(
+            fn,
+            *args,
+            on_result=finished,
+            on_error=failed,
+            on_progress=on_progress,
+            **kwargs,
+        )
+        return True
+
+    def _after(self, key, field):
+        def handle(result):
+            self._prefer[key] = result[field]
+            self.refresh()
+
+        return handle
+
+    def import_map(self):
+        path = self.dialogs.open_file("Mapa gerado com TREE /A", "Texto (*.txt)")
+        if path is None:
+            return
+        self.run_task(
+            "Importando o mapa",
+            jobs.import_txt,
+            path,
+            on_result=self._after("inventory", "inventario_id"),
+        )
+
+    def scan(self):
+        path = self.dialogs.open_directory("Origem autorizada para a varredura")
+        if path is None:
+            return
+        if not self.dialogs.confirm(
+            "Confirmar origem",
+            f"Varrer somente metadados de:\n{path}\n\nA varredura não abre o conteúdo "
+            "dos arquivos e não altera a origem. É possível pausar e retomar.",
+            "Varrer",
+        ):
+            return
+        self._start_scan("Varrendo a origem", jobs.scan, path)
+
+    def resume_scan(self):
+        self._start_scan("Retomando a varredura", jobs.resume)
+
+    def _start_scan(self, description, fn, *args):
+        started = self.run_task(
+            description,
+            fn,
+            *args,
+            stop_event=self.catalog.stop_event,
+            on_result=self._scan_finished,
+            on_progress=self._scan_progress,
+        )
+        if started:
+            self._scanning = True
+            self._update_actions()
+            self.dashboard.show_progress("Varredura iniciada.")
+            self.refresh()
+
+    def _scan_progress(self, value):
+        if value["inventario_id"] != self._announced_scan:
+            # A primeira atualização revela o inventário criado pela tarefa.
+            self._announced_scan = value["inventario_id"]
+            self._prefer["inventory"] = value["inventario_id"]
+            self.refresh()
+        self.dashboard.show_progress(
+            f"Inventário {value['inventario_id']}: {text.integer(value['itens'])} itens "
+            f"registrados · {text.integer(value['pastas_pendentes'])} pasta(s) na fila"
+        )
+        if self.context.inventory == value["inventario_id"]:
+            self.dashboard.reload()
+
+    def _scan_finished(self, report):
+        if report["pausada"]:
+            message = (
+                f"Varredura pausada com {text.integer(report['total_itens'])} itens. "
+                "A pasta em leitura volta para a fila. Use Retomar para continuar."
+            )
+        else:
+            message = (
+                f"Varredura {text.label(report['estado']).lower()} com "
+                f"{text.integer(report['total_itens'])} itens."
+            )
+        self.dashboard.show_progress(message)
+        self.status(message)
+        self._prefer["inventory"] = report["inventario_id"]
+        self.refresh()
+
+    def pause(self):
+        if self.catalog is not None and self._scanning:
+            self.catalog.request_stop()
+            self.status("Pausando após a entrada em leitura…")
+
+    def classify(self):
+        if self.context.inventory is None:
+            return
+        self.run_task(
+            "Classificando o inventário",
+            jobs.classify,
+            self.context.inventory,
+            rules=self.rules,
+            register=self.register,
+            on_result=self._after("classification", "classificacao_id"),
+        )
+
+    def simulate(self):
+        if self.context.classification is None:
+            return
+        options = self.dialogs.simulation_options()
+        if options is None:
+            return
+        self.run_task(
+            "Simulando o plano",
+            jobs.simulate,
+            self.context.classification,
+            **options,
+            on_result=self._after("plan", "plano_id"),
+        )
+
+    def duplicates(self):
+        self._duplicates(calculate=False)
+
+    def calculate_hash(self):
+        limits = self.dialogs.hash_limits()
+        if limits is None:
+            return
+        byte_limit, file_limit = limits
+        self._duplicates(calculate=True, byte_limit=byte_limit, file_limit=file_limit)
+
+    def _duplicates(self, **kwargs):
+        classification = self.context.classification
+        if classification is None:
+            return
+
+        def done(result):
+            self.duplicate_totals[classification] = result
+            reading = result["leitura"]
+            self.status(
+                "Indícios de duplicidade atualizados. Hash: "
+                f"{reading['calculados']} calculado(s), {reading['revalidados']} "
+                f"revalidado(s), {reading['fora_do_limite']} fora do limite."
+            )
+            self.dashboard.reload()
+
+        self.run_task(
+            "Consultando duplicidades",
+            jobs.duplicates,
+            classification,
+            on_result=done,
+            **kwargs,
+        )
+
+    # Encerramento
+    def closeEvent(self, event):
+        busy = self.catalog is not None and self.catalog.busy
+        if busy and not self.dialogs.confirm(
+            "Encerrar",
+            "Há uma tarefa em andamento. Encerrar pausa a varredura, que pode ser "
+            "retomada depois. Outras tarefas terminam antes do fechamento.",
+            "Encerrar",
+        ):
+            event.ignore()
+            return
+        self._closing = True
+        if self.catalog is not None:
+            self.catalog.close()
+        event.accept()
