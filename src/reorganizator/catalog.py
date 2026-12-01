@@ -16,6 +16,7 @@ from .windows import (
 
 _DATABASE = "catalog.sqlite3"
 _APPLICATION_ID = 0x5250524F
+_MIGRATIONS = ("001_inventory.sql", "002_classification.sql")
 
 
 @contextmanager
@@ -75,20 +76,23 @@ def open_catalog(directory):
 
 
 def _migrate(db):
-    migration = files(__package__).joinpath("migrations", "001_inventory.sql")
     with transaction(db):
         version = db.execute("PRAGMA user_version").fetchone()[0]
         application_id = db.execute("PRAGMA application_id").fetchone()[0]
-        if (application_id, version) == (_APPLICATION_ID, 1):
-            return
-        if (
+        empty = not (
             application_id
             or version
             or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
+        )
+        if not empty and not (
+            application_id == _APPLICATION_ID and 1 <= version <= len(_MIGRATIONS)
         ):
             raise ValueError("Catálogo incompatível com esta edição.")
-        for statement in migration.read_text(encoding="utf-8").split(";"):
-            if statement.strip():
-                db.execute(statement)
-        db.execute(f"PRAGMA application_id = {_APPLICATION_ID}")
-        db.execute("PRAGMA user_version = 1")
+        if empty:
+            db.execute(f"PRAGMA application_id = {_APPLICATION_ID}")
+        for number, name in enumerate(_MIGRATIONS[version:], version + 1):
+            migration = files(__package__).joinpath("migrations", name)
+            for statement in migration.read_text(encoding="utf-8-sig").split(";"):
+                if statement.strip():
+                    db.execute(statement)
+            db.execute(f"PRAGMA user_version = {number}")

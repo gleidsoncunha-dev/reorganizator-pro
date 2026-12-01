@@ -1,0 +1,385 @@
+categorias:
+  - id: triagem
+    departamento: triagem
+    destino: ["00 - ENTRADA E TRIAGEM"]
+    global: true
+  - id: clientes
+    departamento: clientes
+    destino: ["01 - CLIENTES"]
+  - id: escritorio
+    departamento: escritorio
+    destino: ["02 - GESTÃO DO ESCRITÓRIO"]
+    termos: ["GESTAO DO ESCRITORIO","ADMINISTRACAO INTERNA","FINANCEIRO INTERNO","PROCESSOS INTERNOS","GESTAO DA QUALIDADE"]
+    global: true
+  - id: conhecimento
+    departamento: conhecimento
+    destino: ["03 - BASE DE CONHECIMENTO"]
+    termos: ["BASE DE CONHECIMENTO","LEGISLACAO","MATERIAL DE CURSO","REFERENCIAS TECNICAS","PROCEDIMENTOS"]
+    global: true
+  - id: modelos
+    departamento: modelos
+    destino: ["04 - MODELOS E FORMULÁRIOS"]
+    termos: ["MODELOS E FORMULARIOS","MODELO EM BRANCO","CHECKLIST","MINUTA PADRAO"]
+    global: true
+  - id: tecnologia
+    departamento: tecnologia
+    destino: ["05 - TECNOLOGIA E SISTEMAS"]
+    termos: ["TECNOLOGIA E SISTEMAS","MANUAL DO SISTEMA","INSTALADOR","INTEGRACOES OPERACIONAIS"]
+    global: true
+  - id: restritos
+    departamento: restritos
+    destino: ["06 - ACESSOS RESTRITOS"]
+  - id: acervo
+    departamento: acervo
+    destino: ["90 - ACERVO HISTÓRICO"]
+    termos: ["ACERVO HISTORICO","ACERVO INSTITUCIONAL"]
+    global: true
+  - id: backups
+    departamento: backups
+    destino: ["99 - BACKUPS"]
+  - id: societario.cadastro
+    departamento: societario
+    destino: ["01 - CADASTRO E SOCIETÁRIO","CADASTRO"]
+    termos: ["CARTAO CNPJ","INSCRICAO ESTADUAL","INSCRICAO MUNICIPAL","CADASTRO DE CONTRIBUINTES"]
+  - id: societario.contrato-social
+    departamento: societario
+    destino: ["01 - CADASTRO E SOCIETÁRIO","CONTRATO SOCIAL"]
+    termos: ["CONTRATO SOCIAL","ALTERACAO CONTRATUAL","CONSOLIDACAO DO CONTRATO"]
+  - id: societario.socios
+    departamento: societario
+    destino: ["01 - CADASTRO E SOCIETÁRIO","DOCUMENTOS DOS SÓCIOS"]
+    termos: ["DOCUMENTOS DOS SOCIOS"]
+  - id: societario.licencas
+    departamento: societario
+    destino: ["01 - CADASTRO E SOCIETÁRIO","ALVARÁS E LICENÇAS"]
+    termos: ["ALVARA","LICENCA DE FUNCIONAMENTO","LICENCA SANITARIA"]
+  - id: societario.junta
+    departamento: societario
+    destino: ["01 - CADASTRO E SOCIETÁRIO","REGISTROS E ENQUADRAMENTO"]
+    termos: ["JUNTA COMERCIAL","ENQUADRAMENTO","RESPONSABILIDADE TECNICA"]
+  - id: societario.ccmei
+    departamento: societario
+    destino: ["01 - CADASTRO E SOCIETÁRIO","CCMEI"]
+    termos: ["CCMEI"]
+    perfis: ["MEI"]
+  - id: societario.rural
+    departamento: societario
+    destino: ["01 - CADASTRO E SOCIETÁRIO","CADASTRO RURAL"]
+    termos: ["CADASTRO RURAL","CCIR","CAR RURAL"]
+    perfis: ["RURAL"]
+  - id: societario.pessoa
+    departamento: societario
+    destino: ["01 - CADASTRO E SOCIETÁRIO","IDENTIFICAÇÃO"]
+    termos: ["DOCUMENTOS PESSOAIS","IDENTIFICACAO"]
+    perfis: ["PF"]
+  - id: fiscal.notas-entrada
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","DOCUMENTOS FISCAIS","ENTRADAS"]
+    termos: ["NOTAS DE ENTRADA","NFE ENTRADA","NOTA FISCAL DE ENTRADA"]
+    periodo: mensal
+  - id: fiscal.notas-saida
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","DOCUMENTOS FISCAIS","SAÍDAS"]
+    termos: ["NOTAS DE SAIDA","NFE SAIDA","NOTA FISCAL DE SAIDA"]
+    periodo: mensal
+  - id: fiscal.notas-servicos
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","DOCUMENTOS FISCAIS","SERVIÇOS"]
+    termos: ["NOTAS DE SERVICO","NOTA FISCAL DE SERVICO","NFSE","NFS E"]
+    periodo: mensal
+  - id: fiscal.xml
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","DOCUMENTOS FISCAIS","XML"]
+    termos: ["XML FISCAL","XML"]
+    periodo: mensal
+  - id: fiscal.simples
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","SIMPLES NACIONAL"]
+    termos: ["SIMPLES NACIONAL"]
+  - id: fiscal.pgdas
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","SIMPLES NACIONAL","PGDAS-D"]
+    termos: ["PGDAS D","PGDAS"]
+    periodo: mensal
+  - id: fiscal.das
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","SIMPLES NACIONAL","DAS"]
+    termos: ["DAS", "GUIA DAS", "RECIBO DAS", "COMPROVANTE DAS"]
+    termos_delimitados: ["DAS"]
+    periodo: mensal
+    contexto: ["FISCAL", "DEPARTAMENTO FISCAL", "SIMPLES NACIONAL"]
+  - id: fiscal.defis
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","SIMPLES NACIONAL","DEFIS"]
+    termos: ["DEFIS"]
+    periodo: anual
+  - id: fiscal.das-mei
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","MEI","DAS-MEI"]
+    termos: ["DAS MEI","PGMEI"]
+    periodo: mensal
+    perfis: ["MEI"]
+  - id: fiscal.dasn
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","MEI","DASN-SIMEI"]
+    termos: ["DASN SIMEI","DASN"]
+    periodo: anual
+    perfis: ["MEI"]
+  - id: fiscal.icms
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","ICMS"]
+    termos: ["ICMS"]
+    periodo: mensal
+  - id: fiscal.icms-st
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","ICMS ST"]
+    termos: ["ICMS ST","SUBSTITUICAO TRIBUTARIA"]
+    periodo: mensal
+  - id: fiscal.iss
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","ISS"]
+    termos: ["ISS","ISSQN"]
+    periodo: mensal
+  - id: fiscal.pis-cofins
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","PIS E COFINS"]
+    termos: ["PIS COFINS","DARF PIS","DARF COFINS"]
+    periodo: mensal
+  - id: fiscal.irpj-csll
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","IRPJ E CSLL"]
+    termos: ["IRPJ CSLL","DARF IRPJ","DARF CSLL"]
+  - id: fiscal.efd-icms-ipi
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","EFD ICMS IPI"]
+    termos: ["EFD ICMS IPI","SPED FISCAL"]
+    periodo: mensal
+  - id: fiscal.efd-contribuicoes
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","EFD CONTRIBUIÇÕES"]
+    termos: ["EFD CONTRIBUICOES","SPED CONTRIBUICOES"]
+    periodo: mensal
+  - id: fiscal.dctf
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","DCTF HISTÓRICA"]
+    termos: ["DCTF HISTORICA","DCTF"]
+    periodo: mensal
+  - id: fiscal.dctfweb
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","DCTFWEB"]
+    termos: ["DCTFWEB"]
+    periodo: mensal
+    contexto: ["FISCAL","DEPARTAMENTO FISCAL","CONSOLIDADA","MIT"]
+  - id: fiscal.mit
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","DCTFWEB","MIT"]
+    termos: ["MIT","MODULO DE INCLUSAO DE TRIBUTOS"]
+    periodo: mensal
+  - id: fiscal.reinf
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","EFD-REINF"]
+    termos: ["EFD REINF","REINF"]
+    periodo: mensal
+  - id: fiscal.parcelamentos
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","PARCELAMENTOS"]
+    termos: ["PARCELAMENTO FISCAL","PARCELAMENTO TRIBUTARIO"]
+  - id: fiscal.fiscalizacao
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","FISCALIZAÇÃO E REGIMES ESPECIAIS"]
+    termos: ["FISCALIZACAO FISCAL","REGIME ESPECIAL"]
+  - id: fiscal.itr
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","ITR"]
+    termos: ["ITR","DITR"]
+    periodo: anual
+    perfis: ["RURAL"]
+  - id: fiscal.irpf
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","IMPOSTO DE RENDA"]
+    termos: ["IRPF","DIRPF","DECLARACAO DE IMPOSTO DE RENDA"]
+    periodo: anual
+    perfis: ["PF"]
+  - id: fiscal.recibo-irpf
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","IMPOSTO DE RENDA","RECIBOS"]
+    termos: ["RECIBO DE IRPF","RECIBO DE ENTREGA IRPF"]
+    periodo: anual
+    perfis: ["PF"]
+  - id: fiscal.informes
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","IMPOSTO DE RENDA","INFORMES E COMPROVANTES"]
+    termos: ["INFORME DE RENDIMENTOS","COMPROVANTE IRPF"]
+    periodo: anual
+    perfis: ["PF"]
+  - id: fiscal.pendencias-irpf
+    departamento: fiscal
+    destino: ["02 - DEPARTAMENTO FISCAL","IMPOSTO DE RENDA","PENDÊNCIAS"]
+    termos: ["PENDENCIA IRPF","MALHA FINA IRPF"]
+    periodo: anual
+    perfis: ["PF"]
+  - id: contabil.plano-contas
+    departamento: contabil
+    destino: ["03 - DEPARTAMENTO CONTÁBIL","PLANO DE CONTAS"]
+    termos: ["PLANO DE CONTAS","SALDOS INICIAIS"]
+  - id: contabil.extratos
+    departamento: contabil
+    destino: ["03 - DEPARTAMENTO CONTÁBIL","EXTRATOS E CONCILIAÇÕES"]
+    termos: ["EXTRATO BANCARIO","CONCILIACAO BANCARIA"]
+    periodo: mensal
+  - id: contabil.imobilizado
+    departamento: contabil
+    destino: ["03 - DEPARTAMENTO CONTÁBIL","IMOBILIZADO"]
+    termos: ["IMOBILIZADO","DEPRECIACAO"]
+  - id: contabil.balancete
+    departamento: contabil
+    destino: ["03 - DEPARTAMENTO CONTÁBIL","BALANCETES"]
+    termos: ["BALANCETE"]
+    periodo: mensal
+  - id: contabil.demonstracoes
+    departamento: contabil
+    destino: ["03 - DEPARTAMENTO CONTÁBIL","DEMONSTRAÇÕES E ENCERRAMENTO"]
+    termos: ["BALANCO PATRIMONIAL","DRE","DEMONSTRACOES CONTABEIS","ENCERRAMENTO CONTABIL","DISTRIBUICAO DE LUCROS"]
+    periodo: anual
+  - id: contabil.livros
+    departamento: contabil
+    destino: ["03 - DEPARTAMENTO CONTÁBIL","LIVROS CONTÁBEIS"]
+    termos: ["LIVRO DIARIO","LIVRO RAZAO","DIARIO CONTABIL"]
+    periodo: anual
+  - id: contabil.ecd
+    departamento: contabil
+    destino: ["03 - DEPARTAMENTO CONTÁBIL","ECD"]
+    termos: ["ECD","SPED CONTABIL"]
+    periodo: anual
+  - id: contabil.ecf
+    departamento: contabil
+    destino: ["03 - DEPARTAMENTO CONTÁBIL","ECF"]
+    termos: ["ECF","ESCRITURACAO CONTABIL FISCAL"]
+    periodo: anual
+  - id: contabil.caixa-rural
+    departamento: contabil
+    destino: ["03 - DEPARTAMENTO CONTÁBIL","LIVRO-CAIXA RURAL"]
+    termos: ["LIVRO CAIXA RURAL","LCDPR"]
+    periodo: anual
+    perfis: ["RURAL"]
+  - id: pessoal.sindicatos
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","CONVENÇÕES COLETIVAS"]
+    termos: ["CONVENCAO COLETIVA","ACORDO COLETIVO"]
+    periodo: anual
+  - id: pessoal.funcionarios
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","CADASTRO DE FUNCIONÁRIOS"]
+    termos: ["CADASTRO DE FUNCIONARIO","ADMISSAO","CONTRATO DE TRABALHO","DOCUMENTOS PESSOAIS","ADVERTENCIA","BENEFICIOS"]
+    contexto: ["PESSOAL","DEPARTAMENTO PESSOAL","FUNCIONARIOS"]
+  - id: pessoal.folha
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","FOLHA"]
+    termos: ["FOLHA DE PAGAMENTO","RECIBO DE SALARIO","HOLERITE","FOLHA","PRO LABORE"]
+    periodo: mensal
+  - id: pessoal.ferias
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","FÉRIAS"]
+    termos: ["FERIAS","AVISO DE FERIAS","RECIBO DE FERIAS"]
+  - id: pessoal.decimo
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","DÉCIMO TERCEIRO"]
+    termos: ["DECIMO TERCEIRO","13 SALARIO","13O SALARIO","13 A PARCELA DO DECIMO"]
+    periodo: decimo
+  - id: pessoal.esocial
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","ESOCIAL"]
+    termos: ["ESOCIAL"]
+    periodo: mensal
+  - id: pessoal.esocial-domestico
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","ESOCIAL DOMÉSTICO"]
+    termos: ["ESOCIAL DOMESTICO"]
+    periodo: mensal
+    perfis: ["DOMESTICO"]
+  - id: pessoal.dae
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","DAE"]
+    termos: ["DAE","DAE DOMESTICO"]
+    periodo: mensal
+    perfis: ["DOMESTICO"]
+  - id: pessoal.dctfweb
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","DCTFWEB"]
+    termos: ["DCTFWEB"]
+    periodo: mensal
+    contexto: ["PESSOAL","DEPARTAMENTO PESSOAL","FOLHA","ESOCIAL","PREVIDENCIARIA"]
+  - id: pessoal.fgts-digital
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","FGTS DIGITAL"]
+    termos: ["FGTS DIGITAL"]
+    periodo: mensal
+  - id: pessoal.gfip
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","OBRIGAÇÕES TRABALHISTAS HISTÓRICAS","GFIP E SEFIP"]
+    termos: ["GFIP","SEFIP"]
+    periodo: mensal
+  - id: pessoal.sst
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","SAÚDE E SEGURANÇA DO TRABALHO"]
+    termos: ["SST","PGR","PCMSO","LTCAT","PPP","CAT","ASO"]
+  - id: pessoal.afastamentos
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","AFASTAMENTOS"]
+    termos: ["AFASTAMENTO","ATESTADO MEDICO"]
+  - id: pessoal.rescisao
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","RESCISÃO"]
+    termos: ["RESCISAO","TRCT","TERMO DE RESCISAO"]
+  - id: pessoal.fiscalizacoes
+    departamento: pessoal
+    destino: ["04 - DEPARTAMENTO PESSOAL","FISCALIZAÇÃO E PROCESSOS"]
+    termos: ["FISCALIZACAO TRABALHISTA","PROCESSO TRABALHISTA"]
+  - id: financeiro.honorarios
+    departamento: financeiro
+    destino: ["05 - FINANCEIRO","HONORÁRIOS E COBRANÇAS"]
+    termos: ["HONORARIOS","COBRANCA","INADIMPLENCIA","ACORDO DE PAGAMENTO"]
+  - id: financeiro.comprovantes
+    departamento: financeiro
+    destino: ["05 - FINANCEIRO","COMPROVANTES"]
+    termos: ["COMPROVANTE DE PAGAMENTO","COMPROVANTE DE PIX"]
+  - id: certidoes.federais
+    departamento: certidoes
+    destino: ["06 - CERTIDÕES E REGULARIDADE","FEDERAL"]
+    termos: ["CERTIDAO FEDERAL","CERTIDAO PGFN","CND RECEITA FEDERAL"]
+  - id: certidoes.estaduais
+    departamento: certidoes
+    destino: ["06 - CERTIDÕES E REGULARIDADE","ESTADUAL"]
+    termos: ["CERTIDAO ESTADUAL","CERTIDAO SEFAZ"]
+  - id: certidoes.municipais
+    departamento: certidoes
+    destino: ["06 - CERTIDÕES E REGULARIDADE","MUNICIPAL"]
+    termos: ["CERTIDAO MUNICIPAL","CERTIDAO PREFEITURA"]
+  - id: certidoes.trabalhistas
+    departamento: certidoes
+    destino: ["06 - CERTIDÕES E REGULARIDADE","TRABALHISTA"]
+    termos: ["CNDT","CERTIDAO FGTS","CERTIFICADO DE REGULARIDADE DO FGTS"]
+  - id: certidoes.gerais
+    departamento: certidoes
+    destino: ["06 - CERTIDÕES E REGULARIDADE","CERTIDÕES"]
+    termos: ["CERTIDAO NEGATIVA","CERTIDOES"]
+  - id: certificados.administracao
+    departamento: certificados
+    destino: ["07 - CERTIFICADOS DIGITAIS","ADMINISTRAÇÃO"]
+    termos: ["RENOVACAO DE CERTIFICADO","CERTIFICADO DIGITAL","E CNPJ","E CPF"]
+  - id: contratos.documentos
+    departamento: contratos
+    destino: ["08 - CONTRATOS E PROCURAÇÕES","CONTRATOS E PROCURAÇÕES"]
+    termos: ["PROCURACAO","CONTRATO DE PRESTACAO DE SERVICOS","ADITIVO CONTRATUAL","DISTRATO","PROPOSTA COMERCIAL"]
+  - id: comunicacoes.protocolos
+    departamento: comunicacoes
+    destino: ["09 - COMUNICAÇÕES E PROTOCOLOS","PROTOCOLOS E COMUNICAÇÕES"]
+    termos: ["PROTOCOLO DE ENTREGA","NOTIFICACAO","AUTORIZACAO","COMUNICADO","ATENDIMENTO"]
+  - id: consultoria.pareceres
+    departamento: consultoria
+    destino: ["10 - CONSULTORIA E SERVIÇOS AVULSOS","SERVIÇOS E PARECERES"]
+    termos: ["PARECER","DECLARACAO DE FATURAMENTO","PLANEJAMENTO TRIBUTARIO","CONSULTORIA","SERVICO AVULSO"]
+  - id: historico.legado
+    departamento: historico
+    destino: ["99 - HISTÓRICO","DOCUMENTAÇÃO LEGADA"]
+    termos: ["CONTADOR ANTERIOR","ACERVO HISTORICO","DOCUMENTACAO LEGADA","VERSAO SUBSTITUIDA"]
