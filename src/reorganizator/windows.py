@@ -3,6 +3,9 @@ import os
 import re
 import stat
 from contextlib import ExitStack, contextmanager
+from ctypes import POINTER, Structure, WinDLL, byref, c_longlong, sizeof
+from ctypes.wintypes import BOOL, DWORD, HANDLE
+from datetime import UTC
 from pathlib import Path
 
 import ntsecuritycon
@@ -15,6 +18,8 @@ import win32security
 REPARSE_POINT = stat.FILE_ATTRIBUTE_REPARSE_POINT
 DIRECTORY = stat.FILE_ATTRIBUTE_DIRECTORY
 OFFLINE_ATTRIBUTES = stat.FILE_ATTRIBUTE_OFFLINE | 0x40000 | 0x400000
+NONLOCAL_ATTRIBUTES = OFFLINE_ATTRIBUTES | 0x10000 | 0x100000
+_OPEN_NO_RECALL = 0x00100000
 _INVALID_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -43,7 +48,7 @@ def _error_from_windows(error):
 
 
 @contextmanager
-def path_handle(path, extra_access=0, *, share_write=True):
+def path_handle(path, extra_access=0, *, share_write=True, no_recall=False):
     try:
         handle = win32file.CreateFile(
             str(path),
@@ -53,7 +58,8 @@ def path_handle(path, extra_access=0, *, share_write=True):
             None,
             win32con.OPEN_EXISTING,
             win32file.FILE_FLAG_OPEN_REPARSE_POINT
-            | win32con.FILE_FLAG_BACKUP_SEMANTICS,
+            | win32con.FILE_FLAG_BACKUP_SEMANTICS
+            | (_OPEN_NO_RECALL if no_recall else 0),
             None,
         )
         try:
@@ -77,7 +83,7 @@ def directory_identity(info):
 
 
 @contextmanager
-def directory_handle(path, extra_access=0, *, expected_root=None):
+def directory_handle(path, extra_access=0, *, expected_root=None, require_local=False):
     with ExitStack() as stack:
         for component in (*reversed(path.parents), path):
             access = (
@@ -86,10 +92,14 @@ def directory_handle(path, extra_access=0, *, expected_root=None):
                 else ntsecuritycon.FILE_TRAVERSE
             )
             handle, info = stack.enter_context(
-                path_handle(component, access, share_write=False)
+                path_handle(
+                    component, access, share_write=False, no_recall=require_local
+                )
             )
             if not info[0] & DIRECTORY:
                 raise NotADirectoryError("Um componente do caminho não é diretório.")
+            if require_local and info[0] & NONLOCAL_ATTRIBUTES:
+                raise UnsafePathError("Uma pasta do caminho tem localidade incerta.")
             if (
                 expected_root
                 and component == expected_root[0]
@@ -103,6 +113,84 @@ def directory_handle(path, extra_access=0, *, expected_root=None):
         ):
             raise UnsafePathError("Use o caminho completo do diretório, sem aliases.")
         yield handle, info
+
+
+class _FileBasicInfo(Structure):
+    _fields_ = [
+        ("created", c_longlong),
+        ("accessed", c_longlong),
+        ("written", c_longlong),
+        ("changed", c_longlong),
+        ("attributes", DWORD),
+    ]
+
+
+_get_file_information = WinDLL(
+    "kernel32", use_last_error=True
+).GetFileInformationByHandleEx
+_get_file_information.argtypes = (HANDLE, DWORD, POINTER(_FileBasicInfo), DWORD)
+_get_file_information.restype = BOOL
+
+
+def local_ntfs(path):
+    try:
+        return (
+            win32file.GetDriveType(path.anchor) == win32con.DRIVE_FIXED
+            and bool(win32file.GetVolumeNameForVolumeMountPoint(path.anchor))
+            and win32api.GetVolumeInformation(path.anchor)[4] == "NTFS"
+        )
+    except pywintypes.error:
+        return False
+
+
+def file_fingerprint(handle, info):
+    attributes, _, _, modified, _, high, low, links, _, _ = info
+    if (
+        attributes & (DIRECTORY | NONLOCAL_ATTRIBUTES | REPARSE_POINT)
+        or links != 1
+        or win32file.GetFileType(handle) != win32file.FILE_TYPE_DISK
+    ):
+        raise UnsafePathError("A localidade ou a identidade do arquivo é incerta.")
+    data = _FileBasicInfo()
+    if not _get_file_information(
+        int(handle), win32file.FileBasicInfo, byref(data), sizeof(data)
+    ):
+        raise OSError("Não foi possível conferir os metadados de precisão do arquivo.")
+    if attributes != data.attributes or not (
+        data.created and data.written and data.changed
+    ):
+        raise UnsafePathError("Os metadados do arquivo são incompletos ou divergentes.")
+    size = (high << 32) + low
+    fingerprint = f"{directory_identity(info)}:{data.created}:{data.written}:{data.changed}:{attributes}:{size}"
+    return fingerprint, (size, modified.astimezone(UTC).isoformat(), attributes)
+
+
+@contextmanager
+def verified_file(path, root, root_identity, fingerprint, *, read_content=False):
+    with (
+        directory_handle(
+            path.parent, expected_root=(root, root_identity), require_local=True
+        ),
+        path_handle(path, share_write=False, no_recall=True) as (metadata_handle, info),
+    ):
+        observed, _ = file_fingerprint(metadata_handle, info)
+        if observed != fingerprint:
+            raise UnsafePathError("O arquivo mudou após a varredura.")
+        if not read_content:
+            yield None
+            return
+        with path_handle(
+            path, ntsecuritycon.FILE_READ_DATA, share_write=False, no_recall=True
+        ) as (handle, info):
+            before, _ = file_fingerprint(handle, info)
+            if before != fingerprint:
+                raise UnsafePathError("O arquivo mudou antes da leitura.")
+            yield handle
+            after, _ = file_fingerprint(
+                handle, win32file.GetFileInformationByHandle(handle)
+            )
+            if after != before:
+                raise UnsafePathError("O arquivo mudou durante a leitura.")
 
 
 @contextmanager

@@ -1,0 +1,21 @@
+arquivo: 96
+pasta: 86
+alta: 95
+conferencia: 80
+marcadores:
+  - PAGO
+  - SEM MOVIMENTO
+  - RECALCULADO
+  - RECALCULO
+  - RETIFICADO
+  - RETIFICACAO
+  - SUBSTITUIDO
+  - ORIGINAL
+  - CANCELADO
+residuos:
+  - desktop.ini
+  - thumbs.db
+  - .ds_store
+  - "~$*"
+  - "*.tmp"
+  - "*.temp"

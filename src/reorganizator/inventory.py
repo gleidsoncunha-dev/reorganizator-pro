@@ -8,19 +8,22 @@ from pathlib import Path, PurePosixPath
 from .catalog import transaction
 from .windows import (
     DIRECTORY,
+    NONLOCAL_ATTRIBUTES,
     OFFLINE_ATTRIBUTES,
     REPARSE_POINT,
     UnsafePathError,
     directory_entries,
     directory_handle,
     directory_identity,
+    file_fingerprint,
+    local_ntfs,
     local_path,
     path_handle,
     readable_map,
     valid_component,
 )
 
-_POLICY_VERSION = 1
+POLICY_VERSION = 1
 _PROTECTED_EXTENSIONS = {".bak", ".key", ".kdbx", ".p12", ".pem", ".pfx"}
 _PROTECTED_NAMES = {
     ".aws",
@@ -63,12 +66,12 @@ _MAP_VOLUME = (
 )
 _INSERT_ITEM = """
     INSERT INTO items (run_id, path, parent, name, depth, kind, availability, size,
-                       created_at, modified_at, attributes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       created_at, modified_at, attributes, fingerprint)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 
-def _protection(name, *, directory):
+def protection_reason(name, *, directory):
     folded_name = name.casefold()
     normalized = unicodedata.normalize("NFKD", folded_name)
     words = re.findall(
@@ -89,7 +92,7 @@ def _protection(name, *, directory):
 def _start(db, kind, source, root_identity=None):
     return db.execute(
         "INSERT INTO scan_runs (source, kind, status, policy_version, root_identity) VALUES (?, ?, ?, ?, ?)",
-        (str(source), kind, "em_andamento", _POLICY_VERSION, root_identity),
+        (str(source), kind, "em_andamento", POLICY_VERSION, root_identity),
     ).lastrowid
 
 
@@ -153,7 +156,9 @@ def _map_root(lines):
         raise ValueError("Cabeçalho do mapa inválido nas linhas 1 a 3.")
     if any(not valid_component(part) for part in root[3:].split("\\") if part):
         raise ValueError("Raiz do mapa inválida na linha 3.")
-    if any(_protection(part, directory=True) for part in root[3:].split("\\") if part):
+    if any(
+        protection_reason(part, directory=True) for part in root[3:].split("\\") if part
+    ):
         raise ValueError("O mapa declara uma raiz protegida.")
     return root
 
@@ -195,7 +200,7 @@ def _import_map(db, source, encoding):
                     counts["ramo_protegido"] += 1
                     parents.append(None)
                     continue
-                reason = _protection(name, directory=True)
+                reason = protection_reason(name, directory=True)
                 if reason:
                     counts[reason] += 1
                     parents.append(None)
@@ -213,6 +218,7 @@ def _import_map(db, source, encoding):
                             depth + 1,
                             "diretorio",
                             "somente_mapa",
+                            None,
                             None,
                             None,
                             None,
@@ -238,7 +244,7 @@ def check_scan_placement(root, catalog_directory):
     catalog_directory = local_path(catalog_directory)
     if root.is_relative_to(catalog_directory) or catalog_directory.is_relative_to(root):
         raise ValueError("Escolha origens e catálogo em pastas separadas.")
-    if any(_protection(part, directory=True) for part in root.parts[1:]):
+    if any(protection_reason(part, directory=True) for part in root.parts[1:]):
         raise ValueError("A origem escolhida está em um caminho protegido.")
     with directory_handle(root) as (_, info):
         return root, directory_identity(info)
@@ -284,6 +290,7 @@ def _enumerate(db, run, relative_path, expected_identity):
     errors = Counter()
     children = 0
     root = local_path(run["source"])
+    fixed_ntfs = local_ntfs(root)
     with directory_entries(
         root / relative_path, root, run["root_identity"], expected_identity
     ) as entries:
@@ -294,7 +301,7 @@ def _enumerate(db, run, relative_path, expected_identity):
             if not valid_component(name):
                 errors["nome_incompativel"] += 1
                 continue
-            reason = _protection(name, directory=bool(attributes & DIRECTORY))
+            reason = protection_reason(name, directory=bool(attributes & DIRECTORY))
             if reason:
                 excluded[reason] += 1
                 continue
@@ -318,6 +325,27 @@ def _enumerate(db, run, relative_path, expected_identity):
             availability = (
                 "indisponivel" if attributes & OFFLINE_ATTRIBUTES else "desconhecida"
             )
+            fingerprint = None
+            if (
+                fixed_ntfs
+                and kind == "arquivo"
+                and not attributes & NONLOCAL_ATTRIBUTES
+            ):
+                try:
+                    with path_handle(
+                        root / path, share_write=False, no_recall=True
+                    ) as (handle, info):
+                        observed, metadata = file_fingerprint(handle, info)
+                    if metadata == (
+                        size,
+                        modified.astimezone(UTC).isoformat(),
+                        attributes,
+                    ):
+                        fingerprint = observed
+                        availability = "disponivel_local"
+                except OSError:
+                    # A enumeração continua útil, mas o item não pode ser lido para hash.
+                    pass
             db.execute(
                 _INSERT_ITEM,
                 (
@@ -332,6 +360,7 @@ def _enumerate(db, run, relative_path, expected_identity):
                     created.astimezone(UTC).isoformat(),
                     modified.astimezone(UTC).isoformat(),
                     attributes,
+                    fingerprint,
                 ),
             )
             if identity is not None:
@@ -369,7 +398,7 @@ def resume_scan(db, run_id, *, directory_limit=None):
                 raise ValueError("ID de varredura inexistente.")
             if run["status"] != "em_andamento":
                 return
-            if run["policy_version"] != _POLICY_VERSION:
+            if run["policy_version"] != POLICY_VERSION:
                 raise ValueError(
                     "A política de exclusões desta varredura não está mais disponível."
                 )
