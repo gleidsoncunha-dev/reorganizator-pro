@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 0 Diagnóstico | Leitura integral do mapa, métricas, padrões, riscos e taxonomia preliminar. | Integridade estrutural, contagens reconciliadas e decisões ligadas às evidências. | Concluída com mapa textual. |
 | 1 Especificação | PRD, SPEC, plano documental, roadmap e instruções do projeto. | Documentos coerentes, critérios de aceite vinculados e decisões de arquitetura registradas. | Documentação inicial para homologação. |
-| 2 Inventário | Importador TXT, adaptador Windows, SQLite, fila retomável e relatório local inicial. | INV-01 a INV-03 e SEG-01 em estrutura fictícia. | Pendente. |
+| 2 Inventário | Importador TXT, adaptador Windows, SQLite, fila retomável e relatório local inicial. | INV-01 a INV-03 e SEG-01 em estrutura fictícia. | Base e relatório em `0.1.0.dev4`. Reconciliação e homologação do provedor pendentes. |
 | 3 Classificação | Cadastro e vínculos, taxonomia YAML, aliases, competências, nomenclatura e triagem de duplicidades. | CLS-01, CLS-02 e DUP-01 com casos fictícios representativos. | Pendente. |
 | 4 Simulação | Plano persistente, riscos, dependências, aprovação e exportação. | SIM-01 e EXP-01. Simulação sem alterações na origem e no destino. | Pendente. |
 | 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Pendente. |
@@ -21,3 +21,15 @@ Para o primeiro incremento, criar uma árvore fictícia com hierarquia de 14 ní
 Até esta entrega foram verificados o mapa e a base documental. Ainda faltam testes de software, medições de desempenho, verificação de atributos no volume virtual e homologação dos fluxos de execução. Antes do piloto real, confirmar com o administrador a fonte oficial do cadastro de clientes, os vínculos ambíguos, a área oficial para documentos transversais, a política de exclusões e os nomes finais de categorias. Os casos duvidosos seguem para revisão. O primeiro incremento pode usar cadastro fictício e exclusões padrão.
 
 Para a publicação inicial no GitHub, foram conferidos os links relativos entre os seis documentos Markdown e revisado o conteúdo para manter fora do repositório o mapa real, dados de clientes e credenciais. A especificação segue na versão documental 0.1.
+
+## Retomada local da Etapa 2 · 1 de dezembro de 2026
+
+O handoff anterior registra `0.1.0.dev3` no commit `97f7b0d` do Codex Cloud. O checkout local e o GitHub estavam na base documental `8a89598`. A listagem do Cloud nesta sessão não retornou a tarefa e o patch não estava disponível. O lote `0.1.0.dev4` reimplementa a base a partir da especificação e acrescenta o relatório agregado. Esta edição identifica seu próprio esquema SQLite e requer um catálogo novo para a retomada.
+
+- O importador lê mapas ASCII em UTF-8, UTF-8 com BOM ou Windows-1252. Reconhece também a saída OEM quando o cabeçalho localizado permite identificá-la. Valida hierarquia e aplica exclusões antes de gravar. Erros de estrutura revertem a importação.
+- A varredura usa metadados do Windows e confirma cada pasta em uma transação. O retorno após interrupção reaproveita a fila pendente. Acesso negado e troca da raiz ou de uma subpasta enfileirada geram erro agregado e estado `parcial`. Processamentos pendentes usam a mesma versão de política.
+- A pasta SQLite usa permissões do Windows e o journal de rollback. A abertura verifica a pasta, a base e arquivos auxiliares existentes. O relatório JSON e CSV usa contagens e rótulos fixos. Cada rodada tem histórico próprio.
+
+Validação local em Windows x64 com Python 3.14.4 e SQLite 3.50.4. O pytest cobriu 23 cenários e o Ruff verificou lint e formatação. Uma instalação em ambiente virtual conferiu o pacote Python, incluiu a migração SQL e executou importação de saída do `TREE /A`, varredura e relatório CSV sobre uma árvore fictícia. Os metadados da origem ficaram iguais antes e depois. O repositório não possui workflow de CI ou deploy configurado para este lote.
+
+O próximo lote da Etapa 2 prevê reconciliar observações entre rodadas, confirmando ausências somente após leitura bem-sucedida da respectiva pasta pai. A homologação no Google Drive virtual, a revisão da política definitiva de exclusões e a distribuição Windows continuam pendentes.
