@@ -1,0 +1,199 @@
+import errno
+import os
+import re
+import stat
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+
+import ntsecuritycon
+import pywintypes
+import win32api
+import win32con
+import win32file
+import win32security
+
+REPARSE_POINT = stat.FILE_ATTRIBUTE_REPARSE_POINT
+DIRECTORY = stat.FILE_ATTRIBUTE_DIRECTORY
+OFFLINE_ATTRIBUTES = stat.FILE_ATTRIBUTE_OFFLINE | 0x40000 | 0x400000
+_INVALID_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def valid_component(name):
+    return name not in ("", ".", "..") and not (
+        _INVALID_NAME.search(name) or os.path.isreserved(name)
+    )
+
+
+def local_path(value):
+    path = Path(value).absolute()
+    if not re.fullmatch(r"[A-Za-z]:\\", path.anchor) or not all(
+        valid_component(part) for part in path.parts[1:]
+    ):
+        raise ValueError("Informe um caminho de unidade Windows válido.")
+    return path
+
+
+def _error_from_windows(error):
+    code = error.winerror
+    if code in (2, 3, 15, 21, 53, 55, 64, 1167):
+        return FileNotFoundError(errno.ENOENT, "Caminho indisponível.")
+    if code == 5:
+        return PermissionError(errno.EACCES, "Acesso negado.")
+    return OSError(errno.EIO, "Falha no acesso aos metadados do Windows.")
+
+
+@contextmanager
+def path_handle(path, extra_access=0, *, share_write=True):
+    try:
+        handle = win32file.CreateFile(
+            str(path),
+            ntsecuritycon.FILE_READ_ATTRIBUTES | extra_access,
+            win32con.FILE_SHARE_READ
+            | (win32con.FILE_SHARE_WRITE if share_write else 0),
+            None,
+            win32con.OPEN_EXISTING,
+            win32file.FILE_FLAG_OPEN_REPARSE_POINT
+            | win32con.FILE_FLAG_BACKUP_SEMANTICS,
+            None,
+        )
+        try:
+            info = win32file.GetFileInformationByHandle(handle)
+            if info[0] & REPARSE_POINT:
+                raise UnsafePathError("O caminho contém um ponto de nova análise.")
+            yield handle, info
+        finally:
+            handle.Close()
+    except pywintypes.error as error:
+        raise _error_from_windows(error) from None
+
+
+class UnsafePathError(OSError):
+    pass
+
+
+def directory_identity(info):
+    _, _, _, _, volume, _, _, _, index_high, index_low = info
+    return f"{volume}:{index_high}:{index_low}"
+
+
+@contextmanager
+def directory_handle(path, extra_access=0, *, expected_root=None):
+    with ExitStack() as stack:
+        for component in (*reversed(path.parents), path):
+            access = (
+                ntsecuritycon.FILE_LIST_DIRECTORY | extra_access
+                if component == path
+                else ntsecuritycon.FILE_TRAVERSE
+            )
+            handle, info = stack.enter_context(
+                path_handle(component, access, share_write=False)
+            )
+            if not info[0] & DIRECTORY:
+                raise NotADirectoryError("Um componente do caminho não é diretório.")
+            if (
+                expected_root
+                and component == expected_root[0]
+                and directory_identity(info) != expected_root[1]
+            ):
+                raise UnsafePathError("A identidade da raiz da varredura mudou.")
+        final_path = win32file.GetFinalPathNameByHandle(handle, 0)
+        if (
+            final_path.removeprefix("\\\\?\\").rstrip("\\").casefold()
+            != str(path).rstrip("\\").casefold()
+        ):
+            raise UnsafePathError("Use o caminho completo do diretório, sem aliases.")
+        yield handle, info
+
+
+@contextmanager
+def directory_entries(path, root, root_identity, expected_identity):
+    with directory_handle(path, expected_root=(root, root_identity)) as (_, info):
+        if directory_identity(info) != expected_identity:
+            raise UnsafePathError("A identidade da pasta enfileirada mudou.")
+        try:
+            yield win32file.FindFilesIterator(str(path / "*"))
+        except pywintypes.error as error:
+            raise _error_from_windows(error) from None
+
+
+@contextmanager
+def readable_map(path):
+    path = local_path(path)
+    with (
+        directory_handle(path.parent),
+        path_handle(path, ntsecuritycon.FILE_READ_DATA, share_write=False) as (_, info),
+    ):
+        if info[0] & (DIRECTORY | OFFLINE_ATTRIBUTES):
+            raise UnsafePathError(
+                "Escolha um arquivo TXT regular e disponível localmente."
+            )
+        yield path
+
+
+def current_user_sid():
+    token = win32security.OpenProcessToken(
+        win32api.GetCurrentProcess(), win32con.TOKEN_QUERY
+    )
+    try:
+        user, _ = win32security.GetTokenInformation(token, win32security.TokenUser)
+        return win32security.ConvertSidToStringSid(user)
+    finally:
+        token.Close()
+
+
+def create_private_directory(path, user_sid):
+    if win32file.GetDriveType(path.anchor) != win32con.DRIVE_FIXED:
+        raise PermissionError("Use um volume local fixo para o catálogo.")
+    if (
+        not win32api.GetVolumeInformation(path.anchor)[3]
+        & win32con.FILE_PERSISTENT_ACLS
+    ):
+        raise PermissionError(
+            "O volume do catálogo precisa preservar permissões do Windows."
+        )
+    with directory_handle(path.parent):
+        attributes = pywintypes.SECURITY_ATTRIBUTES()
+        acl = f"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{user_sid})"
+        attributes.SECURITY_DESCRIPTOR = (
+            win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+                acl, win32security.SDDL_REVISION_1
+            )
+        )
+        try:
+            win32file.CreateDirectory(str(path), attributes)
+        except pywintypes.error as error:
+            if error.winerror != 183:
+                raise _error_from_windows(error) from None
+
+
+def verify_private_permissions(handle, user_sid, *, directory=False):
+    descriptor = win32security.GetSecurityInfo(
+        handle,
+        win32security.SE_FILE_OBJECT,
+        win32security.OWNER_SECURITY_INFORMATION
+        | win32security.DACL_SECURITY_INFORMATION,
+    )
+    owner = win32security.ConvertSidToStringSid(descriptor.GetSecurityDescriptorOwner())
+    acl = descriptor.GetSecurityDescriptorDacl()
+    sids = {user_sid, "S-1-5-18", "S-1-5-32-544"}
+    if owner not in sids or acl is None:
+        raise PermissionError("Permissões inseguras para o catálogo.")
+    control, _ = descriptor.GetSecurityDescriptorControl()
+    if directory and not control & win32security.SE_DACL_PROTECTED:
+        raise PermissionError("A pasta do catálogo precisa de permissões próprias.")
+    inherits_user_access = False
+    for index in range(acl.GetAceCount()):
+        (ace_type, flags), mask, *_, sid = acl.GetAce(index)
+        sid_string = win32security.ConvertSidToStringSid(sid)
+        if ace_type != win32security.ACCESS_ALLOWED_ACE_TYPE or sid_string not in sids:
+            raise PermissionError("Permissões inseguras para o catálogo.")
+        if (
+            sid_string == user_sid
+            and flags & win32con.OBJECT_INHERIT_ACE
+            and mask & ntsecuritycon.FILE_ALL_ACCESS == ntsecuritycon.FILE_ALL_ACCESS
+        ):
+            inherits_user_access = True
+    if directory and not inherits_user_access:
+        raise PermissionError(
+            "A proteção do catálogo precisa ser herdada pelos arquivos auxiliares."
+        )
