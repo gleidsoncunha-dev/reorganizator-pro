@@ -1,6 +1,6 @@
 # Reorganizator Pro
 
-Inventário e classificação documental local para Windows x64 com Python 3.14. O aplicativo importa mapas, varre origens autorizadas, registra propostas de organização e apresenta indícios de duplicidade. As propostas ficam no catálogo local.
+Inventário, classificação e simulação documental local para Windows x64 com Python 3.14. O aplicativo importa mapas, varre origens autorizadas, registra propostas de organização, apresenta indícios de duplicidade e simula o plano de reorganização com revisão e exportação. Propostas, planos e revisões ficam no catálogo local.
 
 ## Executar no PowerShell
 
@@ -70,6 +70,29 @@ vinculos:
 Sem o cadastro, itens com categoria de cliente ficam sem vínculo e seguem para revisão. Os tipos aceitos são `PJ`, `MEI`, `PF`, `RURAL`, `DOMESTICO` e `AVULSO`. Para editar a taxonomia, os aliases, os limites de confiança e os padrões de resíduos, copie os três YAMLs de [config](src/reorganizator/config) e indique a pasta com `classificar --regras`. Reexecutar com a mesma revisão reaproveita o resultado. Uma revisão nova preserva as propostas anteriores para consulta.
 
 O hash SHA-256 compara o conteúdo de arquivos com o mesmo tamanho. Por padrão, o comando de duplicidades usa metadados e revalida resultados já registrados. A opção `--calcular-hash` autoriza uma leitura limitada, com padrão de 64 MiB e 100 arquivos por chamada. Ela usa arquivos regulares com localidade e identidade confirmadas em NTFS. Catálogos antigos migram na abertura. Para calcular hash de itens observados antes da etapa 3, faça uma nova varredura autorizada para coletar a impressão digital dos metadados. Itens alterados após o inventário também exigem uma nova varredura.
+
+## Simular, revisar e exportar
+
+O plano simulado parte de uma classificação e lista as operações hipotéticas com origem, destino, bytes conhecidos, dependências, bloqueios e riscos. Nenhum comando desta seção cria, move, renomeia ou altera itens na origem ou no destino. O disco é consultado apenas por metadados, sem hidratar arquivos da nuvem.
+
+```powershell
+& $reorganizatorPython -m reorganizator simular 1
+& $reorganizatorPython -m reorganizator plano 1 --situacao bloqueada --limite 30
+& $reorganizatorPython -m reorganizator ajustar 1 12 --destino 'REVISAO/2026-01 - DAS.pdf'
+& $reorganizatorPython -m reorganizator revalidar 1
+& $reorganizatorPython -m reorganizator aprovar 1 --todas
+& $reorganizatorPython -m reorganizator aprovar 1 --todas --confirmar 0123456789abcdef
+& $reorganizatorPython -m reorganizator rejeitar 1 --operacoes 12,13
+& $reorganizatorPython -m reorganizator exportar 1 --tipo xlsx
+```
+
+`simular` recebe o ID da classificação. Por padrão, usa propostas `alta` e `conferencia` de arquivos e grava o destino na própria raiz da origem. `--estados`, `--tipos` e `--destino` alteram esse escopo. O resultado traz o `plano_id`, que é usado pelos demais comandos. Planos de mapa TXT usam somente o catálogo e nunca ficam liberados, porque a origem não pode ser conferida.
+
+Bloqueios impedem a aprovação. Entre eles estão destino existente, destinos sobrepostos em semântica Windows, ancestral que é arquivo, movimentos encadeados, mudança apenas de caixa, nomes reservados, fluxos alternativos, caracteres inválidos, travessia, caminho absoluto, de dispositivo ou UNC, segmento acima de 255 e caminho completo acima de 259 unidades UTF-16. Também bloqueiam pontos de nova análise no caminho, origem alterada ou ausente e acesso incerto. Diretórios que ainda não existem aparecem como dependências virtuais.
+
+`aprovar` sem `--confirmar` revalida o plano e mostra a prévia: selecionadas, elegíveis, bytes, impedidas e o código `revisao_plano`. Para gravar a aprovação, repita o comando com esse código. Se algo mudar entre a prévia e a confirmação, o código deixa de valer. Aprovações e rejeições valem para a impressão digital atual da operação. Um ajuste de destino, uma alteração na origem ou um novo conflito deixam a operação em `revalidacao_pendente`. As revisões são registradas por acréscimo, com operador e horário.
+
+`exportar` grava CSV, JSON ou XLSX em `exportacoes`, dentro da pasta do catálogo. Com `--saida`, aceita um arquivo novo em pasta local com permissões privadas, fora de repositórios Git e das raízes do plano. Arquivos existentes não são substituídos. CSV e XLSX neutralizam textos iniciados por `=`, `+`, `-`, `@`, tabulação ou quebra de linha com um apóstrofo. O JSON mantém os valores originais. Componentes cobertos pela política de exclusões aparecem como `[protegido]`. Tamanhos ausentes aparecem como `desconhecido`.
 
 ## Verificar o lote
 

@@ -6,10 +6,31 @@ from pathlib import Path
 
 from . import __version__
 
+STATES = ("alta", "conferencia", "manual")
+KINDS = ("arquivo", "diretorio")
+SITUATIONS = (
+    "liberada",
+    "bloqueada",
+    "pendente",
+    "aprovada",
+    "rejeitada",
+    "revalidacao_pendente",
+)
+FORMATS = ("csv", "json", "xlsx")
+PLANNING = (
+    "simular",
+    "plano",
+    "revalidar",
+    "aprovar",
+    "rejeitar",
+    "ajustar",
+    "exportar",
+)
+
 
 def _parser():
     parser = argparse.ArgumentParser(
-        description="Reorganizator Pro — inventário e classificação somente leitura"
+        description="Reorganizator Pro — inventário, classificação e simulação somente leitura"
     )
     parser.add_argument(
         "--versao",
@@ -76,7 +97,132 @@ def _parser():
         "--limite", type=int, default=50, help="Grupos por categoria e página"
     )
     duplicates_parser.add_argument("--pagina", type=int, default=1)
+    simulate_parser = commands.add_parser(
+        "simular", help="Gerar um plano simulado a partir de uma classificação"
+    )
+    simulate_parser.add_argument("id", type=int, help="ID da classificação")
+    simulate_parser.add_argument(
+        "--estados",
+        type=_choices(STATES),
+        default=("alta", "conferencia"),
+        help="Estados de proposta separados por vírgula",
+    )
+    simulate_parser.add_argument(
+        "--tipos",
+        type=_choices(KINDS),
+        default=("arquivo",),
+        help="arquivo, diretorio ou ambos separados por vírgula",
+    )
+    simulate_parser.add_argument(
+        "--destino", type=Path, help="Raiz de destino. Padrão: a raiz da origem"
+    )
+    plan_parser = commands.add_parser(
+        "plano", help="Consultar resumo e operações de um plano"
+    )
+    plan_parser.add_argument("id", type=int, help="ID do plano")
+    plan_parser.add_argument("--limite", type=int, default=50)
+    plan_parser.add_argument("--apos", type=int, default=0)
+    plan_parser.add_argument("--situacao", choices=SITUATIONS)
+    revalidate_parser = commands.add_parser(
+        "revalidar", help="Conferir novamente origem, destino e conflitos do plano"
+    )
+    revalidate_parser.add_argument("id", type=int, help="ID do plano")
+    for name, text in (
+        ("aprovar", "Aprovar operações liberadas da revisão atual do plano"),
+        ("rejeitar", "Rejeitar operações do plano"),
+    ):
+        review_parser = commands.add_parser(name, help=text)
+        review_parser.add_argument("id", type=int, help="ID do plano")
+        selection = review_parser.add_mutually_exclusive_group(required=True)
+        selection.add_argument(
+            "--operacoes", type=_ids, help="IDs separados por vírgula"
+        )
+        selection.add_argument("--todas", action="store_true")
+        if name == "aprovar":
+            review_parser.add_argument(
+                "--confirmar",
+                metavar="REVISAO_PLANO",
+                help="Código revisao_plano exibido na prévia",
+            )
+    adjust_parser = commands.add_parser(
+        "ajustar", help="Ajustar o destino de uma operação dentro da raiz de destino"
+    )
+    adjust_parser.add_argument("id", type=int, help="ID do plano")
+    adjust_parser.add_argument("operacao", type=int)
+    adjust_parser.add_argument("--destino", required=True)
+    export_parser = commands.add_parser(
+        "exportar", help="Exportar o plano em CSV, JSON ou XLSX"
+    )
+    export_parser.add_argument("id", type=int, help="ID do plano")
+    export_parser.add_argument("--tipo", choices=FORMATS, default="xlsx")
+    export_parser.add_argument(
+        "--saida", type=Path, help="Arquivo novo em pasta local protegida"
+    )
     return parser
+
+
+def _choices(allowed):
+    def parse(value):
+        items = tuple(dict.fromkeys(part.strip() for part in value.split(",")))
+        if not items or set(items) - set(allowed):
+            raise argparse.ArgumentTypeError("use: " + ", ".join(allowed))
+        return items
+
+    return parse
+
+
+def _ids(value):
+    try:
+        ids = [int(part) for part in value.split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError("use IDs numéricos separados por vírgula")
+    if not ids or min(ids) < 1:
+        raise argparse.ArgumentTypeError("use IDs positivos")
+    return ids
+
+
+def _operator():
+    import win32api
+
+    return win32api.GetUserName()
+
+
+def _planning_report(db, args):
+    from .planning import simulation
+
+    if args.comando == "simular":
+        return simulation.create_plan(
+            db,
+            args.id,
+            states=args.estados,
+            kinds=args.tipos,
+            destination=args.destino,
+        )
+    if args.comando == "plano":
+        return simulation.plan_page(
+            db, args.id, after=args.apos, limit=args.limite, situation=args.situacao
+        )
+    if args.comando == "revalidar":
+        return simulation.revalidate(db, args.id)
+    if args.comando == "aprovar":
+        return simulation.approve(
+            db,
+            args.id,
+            None if args.todas else args.operacoes,
+            confirm=args.confirmar,
+            operator=_operator(),
+        )
+    if args.comando == "rejeitar":
+        return simulation.reject(
+            db, args.id, None if args.todas else args.operacoes, operator=_operator()
+        )
+    if args.comando == "ajustar":
+        return simulation.adjust(
+            db, args.id, args.operacao, args.destino, operator=_operator()
+        )
+    from .exports import export_plan
+
+    return export_plan(db, args.id, args.tipo, args.saida)
 
 
 def _classification_report(db, args):
@@ -128,6 +274,12 @@ def main():
                 sys.stdout.reconfigure(encoding="utf-8")
                 write_report(_classification_report(db, args), sys.stdout, args.formato)
                 return 0
+            if args.comando in PLANNING:
+                if args.formato != "json":
+                    raise ValueError("Os comandos de simulação respondem em JSON.")
+                sys.stdout.reconfigure(encoding="utf-8")
+                write_report(_planning_report(db, args), sys.stdout, "json")
+                return 0
             if args.comando == "importar":
                 run_id = import_map(db, args.mapa, encoding=args.codificacao)
             elif args.comando == "varrer":
@@ -146,6 +298,9 @@ def main():
             write_report(inventory_report(db, run_id), sys.stdout, args.formato)
     except ValueError as error:
         print(error, file=sys.stderr)
+        return 1
+    except FileExistsError:
+        print("O arquivo de saída já existe e não foi substituído.", file=sys.stderr)
         return 1
     except OSError, sqlite3.Error, KeyError:
         print(
