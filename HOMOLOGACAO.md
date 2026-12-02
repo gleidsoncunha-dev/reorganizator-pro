@@ -15,7 +15,7 @@ As massas e os catálogos são fictícios e ficam fora do Git.
 | SIM-01 | Destino existente, colisão de caixa, travessia, nomes reservados, cadeia, ciclos e caminhos longos. Mudanças invalidam a aprovação. | Limites efetivos de nome e caminho do provedor. |
 | EXP-01 | CSV, JSON e XLSX verificados. Testes de campos conhecidos, proteção de nomes, fórmulas neutralizadas e recusa de sobrescrita. | |
 | UI-01 | A medição usa as conexões Qt de produção durante a varredura dos arquivos. A janela, o teclado e a ação de comparação no Painel foram verificados com catálogo fictício. O operador aprovou a comparação na interface. | Leitor de tela. |
-| MIG-01 | Laboratório NTFS com colisão na renomeação, interrupções antes e depois da operação, recuperação e reversão sem sobrescrever. | A aplicação em dados reais depende de homologação específica e liberação expressa. |
+| MIG-01 | Laboratório NTFS com colisão na renomeação, interrupções antes e depois da operação, recuperação e reversão sem sobrescrever. Laboratório no Drive de teste com três movimentos, reversão recusada com origem ocupada e duas reversões. | Aceite do operador no site do Drive. A aplicação em dados reais depende de homologação específica e liberação expressa. |
 | DIST-01 | Pacote Python testado em ambiente virtual limpo. | Instalador Windows x64, máquina limpa e licenças fazem parte da etapa 8. |
 
 ## Como repetir a validação local
@@ -90,6 +90,42 @@ ficaram sem impressão digital. Os casos de arquivo comprovadamente somente
 on-line, referências nativas, atalhos nativos e desconexão controlada
 seguem para um ambiente isolado. A renomeação e a reversão foram testadas
 no laboratório NTFS.
+
+## Movimentação no Drive de teste · 2 de dezembro de 2026
+
+Cliente 134.0.1.0. A unidade virtual se apresenta ao Windows como FAT32,
+com armazenamento remoto e sem vínculos físicos. Ela informa zero vínculos por
+arquivo. Uma sondagem anterior confirmou estes pontos na mesma pasta: a
+renomeação pelo próprio handle, sem cópia; a recusa `win32_183` quando o
+destino estava ocupado; a identidade e o SHA-256 estáveis depois de 30
+segundos; e a reversão.
+
+O laboratório da versão `0.1.0.dev12` rodou pela CLI com
+`preparar --drive` na pasta fictícia autorizada. A subpasta foi
+`ReorganizatorLab-9a02e4df439e412180a75062f9dab5ad`. O catálogo ficou em
+NTFS local.
+
+| Passo | Resultado |
+|---|---|
+| Aprovação do plano no catálogo do laboratório | 3 operações elegíveis, revalidadas pela impressão digital no Drive |
+| Execução das 3 operações | 3 `confirmada`. Origem ausente e SHA-256 igual no destino, também depois de 30 s |
+| Reversão com a origem ocupada por outro arquivo | `bloqueada`. O ocupante e o arquivo no destino ficaram intactos |
+| Reversão de 2 execuções | 2 `confirmada`. SHA-256 igual na origem e destino livre, também depois de 30 s |
+| Recuperação | Nenhuma tentativa pendente |
+| Journal | 5 entradas `confirmada`, com sincronização `pendente` |
+
+Estado esperado no site: `origem/00041 - EXEMPLO/FISCAL` com
+`01-2026 - DAS.pdf` e `03-2026 - DAS.pdf`, e `destino/Conferência` com
+`02-2026 - DAS.pdf`. O arquivo ocupante criado no teste foi removido e pode
+aparecer na lixeira. Os PDFs são textos fictícios, então o site não
+consegue visualizá-los. Depois da conferência no site, o operador registra
+o resultado com `conferir-sincronizacao`.
+
+Suíte: 95 testes aprovados com token administrativo filtrado. Ruff aprovou
+lint e formatação. A suíte simula o volume do Drive em NTFS temporário e
+testa os seguintes pontos: zero vínculos aceitos só no volume do Drive,
+recusa de pasta fora dele, troca da subpasta do laboratório, e situação
+pendente, confirmada e divergente da sincronização.
 
 ## Aceite da comparação de varreduras · 2 de dezembro de 2026
 

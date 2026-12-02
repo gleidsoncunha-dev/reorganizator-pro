@@ -3,8 +3,16 @@ import os
 import re
 import stat
 from contextlib import ExitStack, contextmanager
-from ctypes import POINTER, Structure, WinDLL, byref, c_longlong, sizeof
-from ctypes.wintypes import BOOL, DWORD, HANDLE
+from ctypes import (
+    POINTER,
+    Structure,
+    WinDLL,
+    byref,
+    c_longlong,
+    create_unicode_buffer,
+    sizeof,
+)
+from ctypes.wintypes import BOOL, DWORD, HANDLE, LPWSTR
 from datetime import UTC
 from pathlib import Path
 
@@ -143,11 +151,27 @@ class _FileBasicInfo(Structure):
     ]
 
 
-_get_file_information = WinDLL(
-    "kernel32", use_last_error=True
-).GetFileInformationByHandleEx
+_kernel32 = WinDLL("kernel32", use_last_error=True)
+_get_file_information = _kernel32.GetFileInformationByHandleEx
 _get_file_information.argtypes = (HANDLE, DWORD, POINTER(_FileBasicInfo), DWORD)
 _get_file_information.restype = BOOL
+_get_volume_by_handle = _kernel32.GetVolumeInformationByHandleW
+_get_volume_by_handle.argtypes = (
+    HANDLE,
+    LPWSTR,
+    DWORD,
+    POINTER(DWORD),
+    POINTER(DWORD),
+    POINTER(DWORD),
+    LPWSTR,
+    DWORD,
+)
+_get_volume_by_handle.restype = BOOL
+
+# O Google Drive para computador apresenta uma unidade virtual como FAT32 com
+# armazenamento remoto. Esse volume não oferece vínculos físicos e informa zero.
+_REMOTE_STORAGE = 0x00000100
+_HARD_LINKS = 0x00400000
 
 
 def local_ntfs(path):
@@ -161,11 +185,43 @@ def local_ntfs(path):
         return False
 
 
+def _drive_fs(file_system, flags):
+    return (
+        file_system == "FAT32"
+        and bool(flags & _REMOTE_STORAGE)
+        and not flags & _HARD_LINKS
+    )
+
+
+def drive_fs_volume(path):
+    """Unidade virtual do Google Drive para computador, conferida pelo volume."""
+    try:
+        _, _, _, flags, file_system = win32api.GetVolumeInformation(path.anchor)
+        return (
+            win32file.GetDriveType(path.anchor) == win32con.DRIVE_FIXED
+            and bool(win32file.GetVolumeNameForVolumeMountPoint(path.anchor))
+            and _drive_fs(file_system, flags)
+        )
+    except pywintypes.error:
+        return False
+
+
+def drive_fs_handle(handle):
+    flags = DWORD()
+    file_system = create_unicode_buffer(32)
+    if not _get_volume_by_handle(
+        int(handle), None, 0, None, None, byref(flags), file_system, 32
+    ):
+        return False
+    return _drive_fs(file_system.value, flags.value)
+
+
 def file_fingerprint(handle, info):
     attributes, _, _, modified, _, high, low, links, _, _ = info
     if (
         attributes & (DIRECTORY | NONLOCAL_ATTRIBUTES | REPARSE_POINT)
-        or links != 1
+        # Zero vínculos só é aceito no volume sem suporte a vínculos físicos.
+        or not (links == 1 or (links == 0 and drive_fs_handle(handle)))
         or win32file.GetFileType(handle) != win32file.FILE_TYPE_DISK
     ):
         raise UnsafePathError("A localidade ou a identidade do arquivo é incerta.")

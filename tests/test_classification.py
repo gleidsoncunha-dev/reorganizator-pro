@@ -407,7 +407,7 @@ def test_existing_catalog_migrates_without_losing_observations(tmp_path):
         ("Modelos e Formulários", "somente_mapa"),
     ]
     with open_catalog(directory) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 8
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert (
             db.execute("SELECT fingerprint FROM items WHERE run_id = 20").fetchone()[0]

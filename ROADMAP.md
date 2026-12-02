@@ -176,3 +176,31 @@ a movimentação em Drive de teste e o instalador da Etapa 8 continuam pendentes
 operador confirmou a comparação das varreduras fictícias 2 e 1 no Painel.
 O [registro do aceite](HOMOLOGACAO.md) encerra a revisão de inventário e
 interface. O próximo item é homologar a movimentação em um Drive de teste.
+
+## Movimentação no Drive de teste · 2 de dezembro de 2026
+
+- **Perfil de volume.** A migração 008 acrescenta o perfil de volume à
+  varredura e ao laboratório, a pasta do laboratório no Drive e a tabela de
+  conferências de sincronização. Catálogos anteriores recebem os perfis
+  padrão, sem mudança de comportamento.
+- **Zero vínculos.** A unidade do Google Drive para computador informa zero
+  vínculos por arquivo. A impressão digital aceita esse valor só quando o
+  volume do handle é FAT32 com armazenamento remoto e sem vínculos físicos.
+  Nos demais volumes continua valendo exatamente um vínculo. A varredura comum
+  no Drive segue sem impressão digital.
+- **Laboratório.** `preparar --drive` mantém catálogo, trava e cadastro em
+  NTFS local. Só `origem` e `destino` vão para uma subpasta nova dentro da
+  pasta autorizada. Cada abertura confere o volume e a identidade dessa
+  subpasta.
+- **Sincronização.** No Drive, o journal mostra `pendente` até o operador
+  registrar `confirmada` ou `divergente` com `conferir-sincronizacao`. No
+  NTFS local continua `nao_se_aplica`. Atende à exigência da SPEC de manter
+  a confirmação no disco e a sincronização como evidências separadas.
+- **Validação.** 95 testes aprovados com token administrativo filtrado e Ruff
+  limpo. No Drive real, com o cliente 134.0.1.0, foram 3 movimentos
+  confirmados, 1 reversão bloqueada com a origem ocupada e 2 reversões
+  confirmadas. Os SHA-256 ficaram estáveis depois de 30 s de sincronização.
+  Os detalhes estão na [matriz de homologação](HOMOLOGACAO.md).
+- **Pendências.** O aceite do operador no site do Drive. Os itens somente
+  on-line, as referências nativas e a desconexão em ambiente isolado. A
+  migração real depende de backup independente e de liberação expressa.

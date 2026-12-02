@@ -182,10 +182,17 @@ def _parser():
         "--saida", type=Path, help="Arquivo novo em pasta local protegida"
     )
     migration = commands.add_parser(
-        "laboratorio-migracao", help="Homologar migração em arquivos fictícios locais"
+        "laboratorio-migracao", help="Homologar migração em arquivos fictícios"
     )
     actions = migration.add_subparsers(dest="acao_migracao", required=True)
-    actions.add_parser("preparar", help="Criar um laboratório e um plano fictícios")
+    prepare = actions.add_parser(
+        "preparar", help="Criar um laboratório e um plano fictícios"
+    )
+    prepare.add_argument(
+        "--drive",
+        type=Path,
+        help="Pasta autorizada no Google Drive para computador. Sem ela, NTFS local",
+    )
     execute = actions.add_parser("executar", help="Mover operações aprovadas")
     execute.add_argument("laboratorio", help="ID gerado pelo comando preparar")
     execute.add_argument("id", type=int, help="ID do plano")
@@ -199,6 +206,15 @@ def _parser():
         "--execucoes", required=True, help="IDs do journal separados por vírgula"
     )
     reverse.add_argument("--confirmar", help="Código da prévia do mesmo lote")
+    sync = actions.add_parser(
+        "conferir-sincronizacao",
+        help="Registrar o que o operador viu no site do Drive",
+    )
+    sync.add_argument("laboratorio")
+    sync.add_argument(
+        "--resultado", choices=("confirmada", "divergente"), required=True
+    )
+    sync.add_argument("--ate", type=int, help="Último seq conferido do journal")
     journal = actions.add_parser("journal", help="Consultar o registro de migração")
     journal.add_argument("laboratorio")
     journal.add_argument("--apos", type=int, default=0)
@@ -317,7 +333,14 @@ def _migration_report(args):
     if args.catalogo is not None or args.formato != "json":
         raise ValueError("O laboratório usa catálogo próprio e resposta em JSON.")
     if args.acao_migracao == "preparar":
-        return prepare_lab()
+        return prepare_lab(args.drive)
+    if args.acao_migracao == "conferir-sincronizacao":
+        return migration.confirm_sync(
+            args.laboratorio,
+            result=args.resultado,
+            through=args.ate,
+            operator=_operator(),
+        )
     if args.acao_migracao == "executar":
         return migration.execute(
             args.laboratorio, args.id, args.operacoes, confirm=args.confirmar

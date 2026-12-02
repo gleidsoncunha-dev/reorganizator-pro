@@ -1,4 +1,9 @@
-"""Laboratório persistente criado com arquivos fictícios em NTFS local."""
+"""Laboratório persistente criado com arquivos fictícios.
+
+O catálogo, a trava e o cadastro ficam sempre em NTFS local. No perfil do Google
+Drive, somente as pastas origem e destino ficam numa subpasta criada pelo
+laboratório dentro de uma pasta autorizada do Drive para computador.
+"""
 
 import msvcrt
 import os
@@ -22,6 +27,7 @@ from ..windows import (
     current_user_sid,
     directory_handle,
     directory_identity,
+    drive_fs_volume,
     file_fingerprint,
     local_ntfs,
     local_path,
@@ -51,20 +57,40 @@ def _directory_id(path):
         return directory_identity(info)
 
 
-def lab_file(workspace, area, relative):
+def lab_area(workspace, lab):
+    """Pasta que contém origem e destino do laboratório."""
+    if lab["volume_profile"] == "ntfs_local":
+        return workspace
+    return local_path(lab["area_root"])
+
+
+def lab_file(base, area, relative):
     if area not in ("origem", "destino") or target_problems(relative):
         raise ValueError("O caminho do laboratório é inválido ou protegido.")
-    path = workspace / area / relative
+    path = base / area / relative
     if utf16_units(str(path)) > MAX_PATH_UNITS:
         raise ValueError("O caminho excede o limite do laboratório.")
     return path
 
 
-def prepare_lab():
+def _drive_area(drive_parent, lab_id):
+    parent = local_path(drive_parent)
+    if not drive_fs_volume(parent):
+        raise ValueError(
+            "A pasta informada não está na unidade do Google Drive para computador."
+        )
+    area = parent / f"ReorganizatorLab-{lab_id}"
+    with directory_handle(parent, require_local=True):
+        area.mkdir()
+    return area
+
+
+def prepare_lab(drive_parent=None):
     lab_id = uuid4().hex
     workspace = lab_path(lab_id)
     if not local_ntfs(workspace):
         raise ValueError("O laboratório exige um volume NTFS local fixo.")
+    profile = "ntfs_local" if drive_parent is None else "google_drive"
     user = current_user_sid()
     with directory_handle(workspace.parent, require_local=True):
         create_private_directory(workspace, user, exist_ok=False)
@@ -74,9 +100,12 @@ def prepare_lab():
     ):
         verify_private_permissions(handle, user, directory=True)
         workspace_identity = directory_identity(info)
-        source, destination = workspace / "origem", workspace / "destino"
-        for path in (source, destination):
-            path.mkdir()
+        area = workspace if drive_parent is None else _drive_area(drive_parent, lab_id)
+        area_identity = None if drive_parent is None else _directory_id(area)
+        source, destination = area / "origem", area / "destino"
+        with directory_handle(area, require_local=True):
+            for path in (source, destination):
+                path.mkdir()
         lock = workspace / _LOCK
         with lock.open("xb"):
             pass
@@ -110,7 +139,13 @@ def prepare_lab():
         catalog = workspace / "catalogo"
         create_private_directory(catalog, user, exist_ok=False)
         with directory_handle(catalog, require_local=True), open_catalog(catalog) as db:
-            inventory = start_scan(db, source)
+            inventory = start_scan(
+                db,
+                source,
+                volume_profile="padrao"
+                if drive_parent is None
+                else "laboratorio_drive",
+            )
             resume_scan(db, inventory)
             register = workspace / "cadastro.yaml"
             with register.open("x", encoding="utf-8") as output:
@@ -163,7 +198,12 @@ def prepare_lab():
                         (row["id"], fixture[1]),
                     )
                 db.execute(
-                    "INSERT INTO migration_lab VALUES (?, ?, ?, ?, ?, ?)",
+                    """
+                    INSERT INTO migration_lab
+                        (id, directory_identity, source_identity, destination_identity,
+                         lock_identity, plan_id, volume_profile, area_root, area_identity)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
                     (
                         lab_id,
                         workspace_identity,
@@ -171,10 +211,15 @@ def prepare_lab():
                         _directory_id(destination),
                         lock_identity,
                         plan_id,
+                        profile,
+                        None if drive_parent is None else str(area),
+                        area_identity,
                     ),
                 )
     return {
         "laboratorio": lab_id,
+        "perfil": profile,
+        "area": str(area),
         "catalogo": str(catalog),
         "plano": plan["plano_id"],
         "revisao_plano": plan["revisao_plano"],
@@ -219,5 +264,12 @@ def open_lab(lab_id):
                 or lock_info[7] != 1
             ):
                 raise ValueError("A identidade do laboratório não confere.")
+            if lab["volume_profile"] == "google_drive":
+                area = lab_area(workspace, lab)
+                if (
+                    not drive_fs_volume(area)
+                    or _directory_id(area) != lab["area_identity"]
+                ):
+                    raise ValueError("A pasta do laboratório no Drive não confere.")
             db.execute("PRAGMA synchronous = EXTRA")
             yield workspace, lab, db
