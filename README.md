@@ -55,6 +55,20 @@ registro da leitura completa começa na `0.1.0.dev11`. Para estabelecer
 uma base com cobertura, faça uma nova varredura. A comparação aceita duas
 varreduras encerradas, inclusive quando uma delas tem estado parcial.
 
+As duas rodadas precisam ter a mesma origem e a mesma política. Em NTFS,
+também precisam da mesma identidade da pasta raiz, então uma pasta
+recriada no mesmo caminho conta como outra origem. No Google Drive para
+computador, o cliente troca o índice das pastas a cada reinício. Ali, a
+partir da `0.1.0.dev14`, a varredura grava a conta pelo rótulo do volume,
+e a comparação exige a mesma conta e o mesmo caminho. Varreduras do Drive
+feitas antes dessa versão só se comparam com rodadas da mesma sessão do
+cliente.
+
+Uma varredura interrompida só é retomada com a mesma identidade de pasta.
+Se o cliente do Drive reiniciar no meio dela, as pastas que faltavam ficam
+como `caminho_alterado_ou_inseguro` e a rodada termina parcial. Nesse caso,
+faça uma varredura nova.
+
 ## Classificar e consultar propostas
 
 Para classificar o inventário de ID 1, use o comando abaixo. Ele retorna um `classificacao_id` e o identificador da revisão de regras. Consultas de propostas e duplicidades recebem o ID da classificação.

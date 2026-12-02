@@ -51,7 +51,12 @@ _COMPARE = """
 
 
 def _scope(run):
-    return windows_key(run["source"]), run["root_identity"], run["policy_version"]
+    # No Drive para computador, o índice da pasta muda a cada reinício do
+    # cliente. Ali o escopo é a conta, pelo rótulo do volume, e o caminho.
+    # Nos demais volumes vale a identidade da pasta raiz.
+    volume = run["root_volume"]
+    identity = ("conta", volume) if volume else ("pasta", run["root_identity"])
+    return windows_key(run["source"]), identity, run["policy_version"]
 
 
 def _finished_scan(run):

@@ -146,6 +146,7 @@ def test_older_catalogs_do_not_gain_listing_evidence_and_sources_must_match(tmp_
         # Reconstitui a estrutura anterior à migração, com as observações já gravadas.
         db.execute("DROP TABLE scan_listings")
         db.execute("DROP TABLE migration_sync_checks")
+        db.execute("ALTER TABLE scan_runs DROP COLUMN root_volume")
         db.execute("ALTER TABLE scan_runs DROP COLUMN volume_profile")
         for column in ("volume_profile", "area_root", "area_identity"):
             db.execute(f"ALTER TABLE migration_lab DROP COLUMN {column}")
@@ -186,3 +187,49 @@ def test_older_catalogs_do_not_gain_listing_evidence_and_sources_must_match(tmp_
         ):
             with pytest.raises(ValueError):
                 compare_scans(db, *pair)
+
+
+def test_drive_scans_compare_by_account_when_the_folder_index_changes(
+    tmp_path, monkeypatch
+):
+    """O cliente do Drive troca o índice da pasta a cada reinício."""
+    import shutil
+
+    from reorganizator.reconciliation import compare_scans
+
+    root = tmp_path / "origem"
+    root.mkdir()
+    (root / "antigo.txt").write_bytes(b"a")
+    label = {"valor": "drivefs:conta-a@exemplo.test - Google Drive"}
+    monkeypatch.setattr(inventory, "drive_fs_label", lambda path: label["valor"])
+    with open_catalog(tmp_path / "catalogo") as db:
+        base = start_scan(db, root)
+        resume_scan(db, base)
+        shutil.rmtree(root)
+        root.mkdir()
+        (root / "novo.txt").write_bytes(b"b")
+        recent = start_scan(db, root)
+        resume_scan(db, recent)
+        identities = {
+            row[0]
+            for row in db.execute(
+                "SELECT root_identity FROM scan_runs WHERE id IN (?, ?)",
+                (base, recent),
+            )
+        }
+        assert len(identities) == 2
+        counts = compare_scans(db, base, recent)["itens"]
+        assert counts["novos_confirmados"] == 1
+        assert counts["ausencias_confirmadas"] == 1
+
+        label["valor"] = "drivefs:conta-b@exemplo.test - Google Drive"
+        other_account = start_scan(db, root)
+        resume_scan(db, other_account)
+        with pytest.raises(ValueError):
+            compare_scans(db, recent, other_account)
+
+        label["valor"] = None
+        local = start_scan(db, root)
+        resume_scan(db, local)
+        with pytest.raises(ValueError):
+            compare_scans(db, recent, local)

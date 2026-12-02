@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QAbstractScrollArea,
+    QApplication,
     QComboBox,
     QFrame,
     QGridLayout,
@@ -63,6 +65,7 @@ class MainWindow(QMainWindow):
         self._scanning = False
         self._announced_scan = None
         self._closing = False
+        self._focus_return = None
 
         central = QWidget()
         layout = QVBoxLayout(central)
@@ -122,6 +125,12 @@ class MainWindow(QMainWindow):
             self.tabs.addTab(area, title)
         layout.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
+        # O Qt também marca o viewport como focado quando uma área rolável,
+        # tabela ou caixa de texto recebe o foco. Sem nome, o leitor de tela
+        # anunciaria apenas "grupo".
+        for area in self.findChildren(QAbstractScrollArea):
+            if area.accessibleName() and not area.viewport().accessibleName():
+                area.viewport().setAccessibleName(area.accessibleName())
 
         self.status_label = QLabel("Abrindo o catálogo…")
         self.status_label.setAccessibleName("Situação")
@@ -316,6 +325,30 @@ class MainWindow(QMainWindow):
         self.operations.update_actions(busy, self.context)
         self.classification_page.update_actions(busy, self.context)
         self.settings.update_actions(self.catalog is not None and self.catalog.busy)
+        self._return_focus()
+
+    def _return_focus(self):
+        """Devolve o foco ao controle que iniciou a tarefa.
+
+        Durante a tarefa o controle fica desativado e o Qt leva o foco adiante.
+        No fim, o leitor de tela deve retomar do mesmo ponto. Se o usuário foi
+        para outro controle enquanto esperava, o foco fica onde ele escolheu.
+        """
+        if self._focus_return is None or self.catalog is None or self.catalog.busy:
+            return
+        if QApplication.activeModalWidget() is not None:
+            return
+        origin, fallback = self._focus_return
+        try:
+            current = QApplication.focusWidget()
+            if current is origin or current not in (fallback, None):
+                self._focus_return = None
+            elif origin.isVisible() and origin.isEnabled():
+                self._focus_return = None
+                origin.setFocus(Qt.FocusReason.OtherFocusReason)
+        except RuntimeError:
+            # O controle de origem foi destruído durante a tarefa.
+            self._focus_return = None
 
     def scan_comparison_bases(self):
         return comparison_bases(
@@ -351,12 +384,16 @@ class MainWindow(QMainWindow):
             self.status(f"{description}: concluído.")
             if on_result is not None:
                 on_result(result)
+            self._return_focus()
 
         def failed(message):
             self.status(f"{description}: não concluído.")
             self.show_error(message)
             self.refresh()
+            self._return_focus()
 
+        origin = QApplication.focusWidget()
+        self._focus_return = None
         self.status(f"{description}…")
         self.catalog.run(
             fn,
@@ -366,6 +403,8 @@ class MainWindow(QMainWindow):
             on_progress=on_progress,
             **kwargs,
         )
+        if origin is not None:
+            self._focus_return = (origin, QApplication.focusWidget())
         return True
 
     def _after(self, key, field):
