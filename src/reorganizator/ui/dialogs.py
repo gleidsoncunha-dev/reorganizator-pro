@@ -68,6 +68,19 @@ class Dialogs:
         value, accepted = QInputDialog.getMultiLineText(self.parent, title, prompt, "")
         return value if accepted else None
 
+    def choose_comparison_base(self, choices):
+        dialog = QInputDialog(self.parent)
+        dialog.setWindowTitle("Comparar varreduras")
+        dialog.setLabelText(
+            "Escolha a varredura anterior para comparar com a selecionada."
+        )
+        dialog.setComboBoxItems([label for label, _ in choices])
+        dialog.setOkButtonText("Comparar")
+        dialog.setCancelButtonText("Cancelar")
+        if dialog.exec() == QDialog.Accepted:
+            return dict(choices)[dialog.textValue()]
+        return None
+
     def correction(self, categories, category, target):
         dialog = CorrectionDialog(categories, category, target, self.parent)
         return dialog.values() if dialog.exec() == QDialog.Accepted else None
