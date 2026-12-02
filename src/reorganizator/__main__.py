@@ -6,10 +6,32 @@ from pathlib import Path
 
 from . import __version__
 
+STATES = ("alta", "conferencia", "manual")
+KINDS = ("arquivo", "diretorio")
+SITUATIONS = (
+    "liberada",
+    "bloqueada",
+    "pendente",
+    "aprovada",
+    "rejeitada",
+    "revalidacao_pendente",
+)
+FORMATS = ("csv", "json", "xlsx")
+REVIEW_ACTIONS = ("aceitar", "rejeitar", "corrigir", "propor_regra")
+PLANNING = (
+    "simular",
+    "plano",
+    "revalidar",
+    "aprovar",
+    "rejeitar",
+    "ajustar",
+    "exportar",
+)
+
 
 def _parser():
     parser = argparse.ArgumentParser(
-        description="Reorganizator Pro — inventário e classificação somente leitura"
+        description="Reorganizator Pro — inventário, classificação e simulação somente leitura"
     )
     parser.add_argument(
         "--versao",
@@ -40,6 +62,13 @@ def _parser():
         "relatorio", help="Exibir o resumo agregado de um inventário"
     )
     report_parser.add_argument("id", type=int)
+    compare_parser = commands.add_parser(
+        "comparar", help="Comparar duas varreduras encerradas da mesma origem"
+    )
+    compare_parser.add_argument("base", type=int, help="ID da varredura anterior")
+    compare_parser.add_argument(
+        "recente", type=int, help="ID da varredura mais recente"
+    )
     classify_parser = commands.add_parser(
         "classificar", help="Classificar um inventário concluído"
     )
@@ -61,6 +90,21 @@ def _parser():
     suggestions_parser.add_argument(
         "--estado", choices=("alta", "conferencia", "manual")
     )
+    review_parser = commands.add_parser(
+        "revisar",
+        help="Aceitar, rejeitar ou corrigir propostas, ou propor revisão de regra",
+    )
+    review_parser.add_argument("id", type=int, help="ID da classificação")
+    review_parser.add_argument("--acao", choices=REVIEW_ACTIONS, required=True)
+    review_parser.add_argument(
+        "--caminho",
+        action="append",
+        required=True,
+        help="Caminho de origem da proposta. Repita para revisar em lote",
+    )
+    review_parser.add_argument("--categoria", help="Nova categoria (corrigir)")
+    review_parser.add_argument("--destino", help="Novo destino relativo (corrigir)")
+    review_parser.add_argument("--nota", help="Descrição da revisão de regra")
     duplicates_parser = commands.add_parser(
         "duplicidades", help="Consultar indícios de duplicidade e evidência de hash"
     )
@@ -76,7 +120,169 @@ def _parser():
         "--limite", type=int, default=50, help="Grupos por categoria e página"
     )
     duplicates_parser.add_argument("--pagina", type=int, default=1)
+    simulate_parser = commands.add_parser(
+        "simular", help="Gerar um plano simulado a partir de uma classificação"
+    )
+    simulate_parser.add_argument("id", type=int, help="ID da classificação")
+    simulate_parser.add_argument(
+        "--estados",
+        type=_choices(STATES),
+        default=("alta", "conferencia"),
+        help="Estados de proposta separados por vírgula",
+    )
+    simulate_parser.add_argument(
+        "--tipos",
+        type=_choices(KINDS),
+        default=("arquivo",),
+        help="arquivo, diretorio ou ambos separados por vírgula",
+    )
+    simulate_parser.add_argument(
+        "--destino", type=Path, help="Raiz de destino. Padrão: a raiz da origem"
+    )
+    plan_parser = commands.add_parser(
+        "plano", help="Consultar resumo e operações de um plano"
+    )
+    plan_parser.add_argument("id", type=int, help="ID do plano")
+    plan_parser.add_argument("--limite", type=int, default=50)
+    plan_parser.add_argument("--apos", type=int, default=0)
+    plan_parser.add_argument("--situacao", choices=SITUATIONS)
+    revalidate_parser = commands.add_parser(
+        "revalidar", help="Conferir novamente origem, destino e conflitos do plano"
+    )
+    revalidate_parser.add_argument("id", type=int, help="ID do plano")
+    for name, text in (
+        ("aprovar", "Aprovar operações liberadas da revisão atual do plano"),
+        ("rejeitar", "Rejeitar operações do plano"),
+    ):
+        review_parser = commands.add_parser(name, help=text)
+        review_parser.add_argument("id", type=int, help="ID do plano")
+        selection = review_parser.add_mutually_exclusive_group(required=True)
+        selection.add_argument(
+            "--operacoes", type=_ids, help="IDs separados por vírgula"
+        )
+        selection.add_argument("--todas", action="store_true")
+        if name == "aprovar":
+            review_parser.add_argument(
+                "--confirmar",
+                metavar="REVISAO_PLANO",
+                help="Código revisao_plano exibido na prévia",
+            )
+    adjust_parser = commands.add_parser(
+        "ajustar", help="Ajustar o destino de uma operação dentro da raiz de destino"
+    )
+    adjust_parser.add_argument("id", type=int, help="ID do plano")
+    adjust_parser.add_argument("operacao", type=int)
+    adjust_parser.add_argument("--destino", required=True)
+    export_parser = commands.add_parser(
+        "exportar", help="Exportar o plano em CSV, JSON ou XLSX"
+    )
+    export_parser.add_argument("id", type=int, help="ID do plano")
+    export_parser.add_argument("--tipo", choices=FORMATS, default="xlsx")
+    export_parser.add_argument(
+        "--saida", type=Path, help="Arquivo novo em pasta local protegida"
+    )
+    migration = commands.add_parser(
+        "laboratorio-migracao", help="Homologar migração em arquivos fictícios"
+    )
+    actions = migration.add_subparsers(dest="acao_migracao", required=True)
+    prepare = actions.add_parser(
+        "preparar", help="Criar um laboratório e um plano fictícios"
+    )
+    prepare.add_argument(
+        "--drive",
+        type=Path,
+        help="Pasta autorizada no Google Drive para computador. Sem ela, NTFS local",
+    )
+    execute = actions.add_parser("executar", help="Mover operações aprovadas")
+    execute.add_argument("laboratorio", help="ID gerado pelo comando preparar")
+    execute.add_argument("id", type=int, help="ID do plano")
+    execute.add_argument("--operacoes", type=_ids, required=True)
+    execute.add_argument("--confirmar", help="Código da prévia do mesmo lote")
+    recovery = actions.add_parser("recuperar", help="Conferir tentativas interrompidas")
+    recovery.add_argument("laboratorio")
+    reverse = actions.add_parser("reverter", help="Reverter execuções confirmadas")
+    reverse.add_argument("laboratorio")
+    reverse.add_argument(
+        "--execucoes", required=True, help="IDs do journal separados por vírgula"
+    )
+    reverse.add_argument("--confirmar", help="Código da prévia do mesmo lote")
+    sync = actions.add_parser(
+        "conferir-sincronizacao",
+        help="Registrar o que o operador viu no site do Drive",
+    )
+    sync.add_argument("laboratorio")
+    sync.add_argument(
+        "--resultado", choices=("confirmada", "divergente"), required=True
+    )
+    sync.add_argument("--ate", type=int, help="Último seq conferido do journal")
+    journal = actions.add_parser("journal", help="Consultar o registro de migração")
+    journal.add_argument("laboratorio")
+    journal.add_argument("--apos", type=int, default=0)
     return parser
+
+
+def _choices(allowed):
+    def parse(value):
+        items = tuple(dict.fromkeys(part.strip() for part in value.split(",")))
+        if not items or set(items) - set(allowed):
+            raise argparse.ArgumentTypeError("use: " + ", ".join(allowed))
+        return items
+
+    return parse
+
+
+def _ids(value):
+    try:
+        ids = [int(part) for part in value.split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError("use IDs numéricos separados por vírgula")
+    if not ids or min(ids) < 1:
+        raise argparse.ArgumentTypeError("use IDs positivos")
+    return ids
+
+
+def _operator():
+    import win32api
+
+    return win32api.GetUserName()
+
+
+def _planning_report(db, args):
+    from .planning import simulation
+
+    if args.comando == "simular":
+        return simulation.create_plan(
+            db,
+            args.id,
+            states=args.estados,
+            kinds=args.tipos,
+            destination=args.destino,
+        )
+    if args.comando == "plano":
+        return simulation.plan_page(
+            db, args.id, after=args.apos, limit=args.limite, situation=args.situacao
+        )
+    if args.comando == "revalidar":
+        return simulation.revalidate(db, args.id)
+    if args.comando == "aprovar":
+        return simulation.approve(
+            db,
+            args.id,
+            None if args.todas else args.operacoes,
+            confirm=args.confirmar,
+            operator=_operator(),
+        )
+    if args.comando == "rejeitar":
+        return simulation.reject(
+            db, args.id, None if args.todas else args.operacoes, operator=_operator()
+        )
+    if args.comando == "ajustar":
+        return simulation.adjust(
+            db, args.id, args.operacao, args.destino, operator=_operator()
+        )
+    from .exports import export_plan
+
+    return export_plan(db, args.id, args.tipo, args.saida)
 
 
 def _classification_report(db, args):
@@ -88,6 +294,19 @@ def _classification_report(db, args):
 
         revision = load_revision(directory=args.regras, register_path=args.cadastro)
         return classify_inventory(db, args.id, revision)
+    if args.comando == "revisar":
+        from .classification.review import KEEP, review
+
+        return review(
+            db,
+            args.id,
+            args.caminho,
+            args.acao,
+            operator=_operator(),
+            category=KEEP if args.categoria is None else args.categoria,
+            target=KEEP if args.destino is None else args.destino,
+            note=args.nota,
+        )
     if args.comando == "sugestoes":
         from .classification.service import suggestions_page
 
@@ -107,6 +326,34 @@ def _classification_report(db, args):
     )
 
 
+def _migration_report(args):
+    from .planning import migration
+    from .planning.migration_lab import prepare_lab
+
+    if args.catalogo is not None or args.formato != "json":
+        raise ValueError("O laboratório usa catálogo próprio e resposta em JSON.")
+    if args.acao_migracao == "preparar":
+        return prepare_lab(args.drive)
+    if args.acao_migracao == "conferir-sincronizacao":
+        return migration.confirm_sync(
+            args.laboratorio,
+            result=args.resultado,
+            through=args.ate,
+            operator=_operator(),
+        )
+    if args.acao_migracao == "executar":
+        return migration.execute(
+            args.laboratorio, args.id, args.operacoes, confirm=args.confirmar
+        )
+    if args.acao_migracao == "recuperar":
+        return migration.recover(args.laboratorio)
+    if args.acao_migracao == "reverter":
+        return migration.reverse(
+            args.laboratorio, args.execucoes.split(","), confirm=args.confirmar
+        )
+    return migration.journal(args.laboratorio, after=args.apos)
+
+
 def main():
     args = _parser().parse_args()
     if sys.platform != "win32":
@@ -115,18 +362,42 @@ def main():
 
     from .catalog import open_catalog
     from .inventory import check_scan_placement, import_map, resume_scan, start_scan
+    from .reconciliation import compare_scans
     from .reports import inventory_report, write_report
 
     try:
+        if args.comando == "laboratorio-migracao":
+            sys.stdout.reconfigure(encoding="utf-8")
+            result = _migration_report(args)
+            write_report(result, sys.stdout, "json")
+            if args.acao_migracao in ("executar", "reverter", "recuperar"):
+                return int(
+                    any(
+                        item.get("estado")
+                        in ("bloqueada", "intervencao", "nao_executada")
+                        for item in result.get("itens", ())
+                    )
+                )
+            return 0
         directory = (
             args.catalogo or Path(os.environ["LOCALAPPDATA"]) / "ReorganizatorPro"
         )
         if args.comando == "varrer":
             check_scan_placement(args.origem, directory)
         with open_catalog(directory) as db:
-            if args.comando in ("classificar", "sugestoes", "duplicidades"):
+            if args.comando == "comparar":
+                report = compare_scans(db, args.base, args.recente)
+                write_report(report, sys.stdout, args.formato)
+                return 0
+            if args.comando in ("classificar", "revisar", "sugestoes", "duplicidades"):
                 sys.stdout.reconfigure(encoding="utf-8")
                 write_report(_classification_report(db, args), sys.stdout, args.formato)
+                return 0
+            if args.comando in PLANNING:
+                if args.formato != "json":
+                    raise ValueError("Os comandos de simulação respondem em JSON.")
+                sys.stdout.reconfigure(encoding="utf-8")
+                write_report(_planning_report(db, args), sys.stdout, "json")
                 return 0
             if args.comando == "importar":
                 run_id = import_map(db, args.mapa, encoding=args.codificacao)
@@ -147,16 +418,21 @@ def main():
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
+    except FileExistsError:
+        print("O arquivo de saída já existe e não foi substituído.", file=sys.stderr)
+        return 1
     except OSError, sqlite3.Error, KeyError:
         print(
             "Falha no acesso à origem ou ao catálogo local protegido.", file=sys.stderr
         )
         return 1
     except KeyboardInterrupt:
-        print(
-            "Operação interrompida. Use retomar se houver uma varredura pendente.",
-            file=sys.stderr,
+        message = (
+            "Operação interrompida. Use laboratorio-migracao recuperar."
+            if args.comando == "laboratorio-migracao"
+            else "Operação interrompida. Use retomar se houver uma varredura pendente."
         )
+        print(message, file=sys.stderr)
         return 130
     return 0
 

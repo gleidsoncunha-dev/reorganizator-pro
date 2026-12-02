@@ -16,7 +16,17 @@ from .windows import (
 
 _DATABASE = "catalog.sqlite3"
 _APPLICATION_ID = 0x5250524F
-_MIGRATIONS = ("001_inventory.sql", "002_classification.sql")
+_MIGRATIONS = (
+    "001_inventory.sql",
+    "002_classification.sql",
+    "003_planning.sql",
+    "004_interface.sql",
+    "005_suggestion_reviews.sql",
+    "006_migration_journal.sql",
+    "007_scan_listings.sql",
+    "008_drive_lab.sql",
+    "009_drive_scope.sql",
+)
 
 
 @contextmanager
