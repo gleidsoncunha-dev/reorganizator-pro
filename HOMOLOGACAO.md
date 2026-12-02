@@ -14,7 +14,7 @@ As massas e os catálogos são fictícios e ficam fora do Git.
 | DUP-01 | Igualdade exata exige dois hashes verificados. A varredura padrão não abre conteúdo e o hash ignora vínculos ou localidade não confirmada. | |
 | SIM-01 | Destino existente, colisão de caixa, travessia, nomes reservados, cadeia, ciclos e caminhos longos. Mudanças invalidam a aprovação. | Limites efetivos de nome e caminho do provedor. |
 | EXP-01 | CSV, JSON e XLSX verificados. Testes de campos conhecidos, proteção de nomes, fórmulas neutralizadas e recusa de sobrescrita. | |
-| UI-01 | A medição usa as conexões Qt de produção durante a varredura dos arquivos. A janela, o teclado e a ação de comparação no Painel foram verificados com catálogo fictício. O operador aprovou a comparação na interface. Com o Narrador ativo, a 100% e 200%, todas as paradas de Tab das cinco abas expõem nome e papel. A comparação foi feita só pelo teclado, e o foco volta ao botão de origem. | Aceite do operador ouvindo o Narrador. |
+| UI-01 | A medição usa as conexões Qt de produção durante a varredura dos arquivos. A janela, o teclado e a ação de comparação no Painel foram verificados com catálogo fictício. O operador aprovou a comparação na interface. Com o Narrador ativo, a 100% e 200%, todas as paradas de Tab das cinco abas expõem nome e papel. A comparação foi feita só pelo teclado, e o foco volta ao botão de origem. | Nenhuma. O operador dispensou o aceite ouvindo o Narrador. |
 | MIG-01 | Laboratório NTFS com colisão na renomeação, interrupções antes e depois da operação, recuperação e reversão sem sobrescrever. Laboratório no Drive de teste com três movimentos, reversão recusada com origem ocupada e duas reversões. A nuvem conferida pela API do Drive bateu com o disco e o journal, e a sincronização foi registrada como `confirmada`. | Movimentação de itens somente on-line, referências nativas e atalhos, e desconexão durante uma execução. A varredura comum no Drive não grava impressão digital, então esses itens não chegam a um plano executável. A aplicação em dados reais depende de homologação específica e liberação expressa. |
 | DIST-01 | Pacote Python testado em ambiente virtual limpo. | Instalador Windows x64, máquina limpa e licenças fazem parte da etapa 8. |
 
@@ -274,7 +274,9 @@ na sessão automatizada.
   não tinha nome. O Narrador poderia anunciar apenas "grupo". Os viewports
   herdam o nome do controle. Depois da correção, nenhuma parada das cinco
   abas em 200% tem viewport sem nome.
-- **Fica para o operador.** O aceite ouvindo o Narrador. O ícone do resumo
+- **Aceite ouvindo o Narrador dispensado.** O operador decidiu, em 2 de
+  dezembro de 2026, não fazer esse aceite. A verificação pela UI Automation
+  fica como evidência de acessibilidade da `0.1.0`. O ícone do resumo
   aparece como imagem sem nome, comportamento padrão da caixa de mensagem
   do Qt.
 
@@ -298,7 +300,7 @@ foco escolhido pelo usuário e os nomes dos viewports.
    Varrer novamente, selecionar a segunda rodada e usar **Painel →
    Comparar varreduras**. Esperar um caminho novo, uma ausência
    confirmada, um item com metadados alterados e um sem diferenças.
-4. Usar o teclado e o Narrador para selecionar a rodada anterior, ler o
+4. Usar só o teclado para selecionar a rodada anterior, ler o
    resumo e voltar ao Painel. Depois, classificar, ajustar uma proposta,
    simular e exportar com massa fictícia. Conferir rótulos, foco e acesso
    ao fim de cada aba em 100% e 200%. Registrar versão, escala, passos e

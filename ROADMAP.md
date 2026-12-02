@@ -9,7 +9,7 @@
 | 2 Inventário | Importador TXT, adaptador Windows, SQLite, fila retomável e relatório local inicial. | INV-01 a INV-03 e SEG-01 em estrutura fictícia. | Base em `0.1.0.dev4`, comparação de rodadas em `0.1.0.dev11`. Desconexão e casos específicos do provedor pendentes. |
 | 3 Classificação | Cadastro e vínculos, taxonomia YAML, aliases, competências, nomenclatura e triagem de duplicidades. | CLS-01, CLS-02 e DUP-01 com casos fictícios representativos. | Implementada e validada localmente em `0.1.0.dev5`. |
 | 4 Simulação | Plano persistente, riscos, dependências, aprovação e exportação. | SIM-01 e EXP-01. Simulação sem alterações na origem e no destino. | Implementada e validada localmente em `0.1.0.dev6`. |
-| 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Comparação de varreduras no Painel aceita pelo operador em `0.1.0.dev11`. Verificação com Narrador em `0.1.0.dev13`, com duas correções de foco e nome. Falta o aceite ouvindo o Narrador. |
+| 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Comparação de varreduras no Painel aceita pelo operador em `0.1.0.dev11`. Verificação com Narrador em `0.1.0.dev13`, com duas correções de foco e nome. O operador dispensou o aceite ouvindo o Narrador. |
 | 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
 | 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. Itens só na nuvem, referências nativas, atalho do Drive e queda da conexão verificados em `0.1.0.dev13`. O atalho do Drive é indistinguível de um arquivo pelo Windows. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Pendente. |
@@ -154,7 +154,7 @@ metadados. Cada nova varredura enumera a origem novamente.
 O comando `comparar` e o botão **Comparar varreduras** no Painel trabalham
 com duas rodadas encerradas da mesma origem, identidade de raiz e política.
 O [roteiro de homologação](HOMOLOGACAO.md#roteiro-de-homologação-externa) inclui
-os valores esperados na comparação e a revisão por teclado e com Narrador.
+os valores esperados na comparação e a revisão por teclado.
 
 **Validação local.** Windows x64, Python 3.14.4 e massa fictícia em NTFS.
 Foram aprovados 88 testes com o token administrativo filtrado e um caminho
@@ -236,5 +236,7 @@ interface. O próximo item é homologar a movimentação em um Drive de teste.
   consultar a API do Drive ou o banco interno do cliente. Por decisão do
   operador, a `0.1.0` sai com essa limitação registrada e o reconhecimento
   fica para uma versão posterior.
-- **Pendências.** Encerramento do cliente no meio da varredura, aceite do operador ouvindo o Narrador e movimentação de
-  itens somente on-line ou nativos. O instalador fica para a Etapa 8.
+- **Narrador dispensado.** O operador decidiu não fazer o aceite ouvindo o
+  Narrador. A verificação pela UI Automation fica como evidência.
+- **Pendências.** Encerramento do cliente no meio da varredura e
+  movimentação de itens somente on-line ou nativos. O instalador fica para a Etapa 8.
