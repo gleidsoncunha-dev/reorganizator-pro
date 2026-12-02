@@ -427,6 +427,56 @@ def test_reads_answer_during_scan_and_pause_is_prompt(qtbot, tmp_path, monkeypat
     assert report["estado"] == "em_andamento"
 
 
+def _gated_task(gate):
+    def task(_db):
+        if not gate.wait(10):
+            raise TimeoutError("A tarefa de teste não foi liberada.")
+        return "ok"
+
+    return task
+
+
+@pytest.mark.parametrize("user_moves_focus", (False, True))
+def test_focus_returns_to_the_action_after_its_task(qtbot, tmp_path, user_moves_focus):
+    import threading
+
+    _prepared(tmp_path)
+    window = _window(qtbot, tmp_path, StubDialogs())
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow, timeout=5000)
+    origin = window.dashboard.import_button
+    origin.setFocus()
+    qtbot.waitUntil(origin.hasFocus, timeout=1000)
+
+    gate = threading.Event()
+    results = []
+    assert window.run_task(
+        "Tarefa de teste", _gated_task(gate), on_result=results.append
+    )
+    # A ação fica desativada durante a tarefa e o Qt leva o foco adiante.
+    assert not origin.isEnabled()
+    assert not origin.hasFocus()
+    moved_to = None
+    if user_moves_focus:
+        moved_to = next(
+            widget
+            for widget in (window.tabs.tabBar(), window.inventory_combo)
+            if not widget.hasFocus()
+        )
+        moved_to.setFocus()
+        qtbot.waitUntil(moved_to.hasFocus, timeout=1000)
+    gate.set()
+    _idle(qtbot, window)
+    qtbot.waitUntil(lambda: results == ["ok"], timeout=5000)
+
+    if user_moves_focus:
+        assert moved_to.hasFocus()
+    else:
+        qtbot.waitUntil(origin.hasFocus, timeout=2000)
+    assert window._focus_return is None
+
+
 def test_keyboard_reaches_all_pages_and_focuses_the_context_selectors(qtbot, tmp_path):
     from PySide6.QtCore import Qt
 
@@ -435,6 +485,18 @@ def test_keyboard_reaches_all_pages_and_focuses_the_context_selectors(qtbot, tmp
     window.show()
     window.activateWindow()
     qtbot.waitUntil(window.isActiveWindow, timeout=5000)
+
+    from PySide6.QtWidgets import QAbstractScrollArea
+
+    named = [
+        area
+        for area in window.findChildren(QAbstractScrollArea)
+        if area.accessibleName()
+    ]
+    assert len(named) >= 5
+    assert all(
+        area.viewport().accessibleName() == area.accessibleName() for area in named
+    )
 
     selectors = (
         (Qt.Key.Key_I, window.inventory_combo, "Inventário"),
@@ -447,6 +509,10 @@ def test_keyboard_reaches_all_pages_and_focuses_the_context_selectors(qtbot, tmp
         qtbot.waitUntil(
             lambda index=index: window.tabs.currentIndex() == index, timeout=3000
         )
+        area = window.tabs.currentWidget()
+        name = f"Conteúdo de {window.tabs.tabText(index)}"
+        assert area.accessibleName() == name
+        assert area.viewport().accessibleName() == name
         for key, selector, label in selectors:
             assert selector.isEnabled()
             window.tabs.tabBar().setFocus()

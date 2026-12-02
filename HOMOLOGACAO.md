@@ -8,14 +8,14 @@ As massas e os catálogos são fictícios e ficam fora do Git.
 |---|---|---|
 | INV-01 | Importação de CP1252, UTF-8, BOM e OEM. Mapa com 14 níveis e raiz textual em unidade fictícia. Recuo inválido reverte a importação. | |
 | INV-02 | Fotografias de conteúdo e metadados e interceptação de operações de escrita e leitura de conteúdo nos fluxos de varredura, simulação, revisão e exportação. | Varredura de metadados repetida no volume virtual. Simulação nesse volume ainda pendente. |
-| INV-03 | Catálogo reaberto após interrupção, pausa e retomada sem duplicidade. A comparação de rodadas conclui ausência somente com leitura completa do pai. Falha parcial e falta de evidência em catálogo anterior geram estado indeterminado. | Desconexão do provedor real. |
-| SEG-01 | Exclusões e ACLs do Windows, junção sem travessia e teste com atributos simulados de arquivo remoto, sob demanda e de localidade incerta. Referências nativas e atalhos entram como tipos próprios, sem abertura direta. | Varredura em pasta autorizada confirmou a exclusão e o atalho. Atributos dos itens somente on-line e das referências nativas ainda pendentes. |
+| INV-03 | Catálogo reaberto após interrupção, pausa e retomada sem duplicidade. A comparação de rodadas conclui ausência somente com leitura completa do pai. Falha parcial e falta de evidência em catálogo anterior geram estado indeterminado. No Drive real, com o cliente bloqueado no firewall, a retomada e uma varredura nova terminaram sem erros, e a mudança feita na nuvem durante a queda apareceu como caminho novo depois da reconexão. | Encerramento do cliente do Drive no meio da varredura, com a unidade desmontada. |
+| SEG-01 | Exclusões e ACLs do Windows, junção sem travessia e teste com atributos simulados de arquivo remoto, sob demanda e de localidade incerta. Referências nativas e atalhos entram como tipos próprios, sem abertura direta. No Drive real, um arquivo de 6 MB somente on-line continuou sem cópia local depois da varredura, e Documento e Planilha Google entraram como `referencia_nativa`, sem tamanho. | Atalho do próprio Google Drive. O conector do Drive usado nos testes não cria atalhos. O operador precisa criar um na pasta isolada. |
 | CLS-01 e CLS-02 | Zeros preservados, identidade vinculada, conflitos separados para revisão, competências de calendário, retificações, recálculos, parcelas e décimo terceiro. | Aceite de usabilidade do fluxo de revisão de propostas. |
 | DUP-01 | Igualdade exata exige dois hashes verificados. A varredura padrão não abre conteúdo e o hash ignora vínculos ou localidade não confirmada. | |
 | SIM-01 | Destino existente, colisão de caixa, travessia, nomes reservados, cadeia, ciclos e caminhos longos. Mudanças invalidam a aprovação. | Limites efetivos de nome e caminho do provedor. |
 | EXP-01 | CSV, JSON e XLSX verificados. Testes de campos conhecidos, proteção de nomes, fórmulas neutralizadas e recusa de sobrescrita. | |
-| UI-01 | A medição usa as conexões Qt de produção durante a varredura dos arquivos. A janela, o teclado e a ação de comparação no Painel foram verificados com catálogo fictício. O operador aprovou a comparação na interface. | Leitor de tela. |
-| MIG-01 | Laboratório NTFS com colisão na renomeação, interrupções antes e depois da operação, recuperação e reversão sem sobrescrever. Laboratório no Drive de teste com três movimentos, reversão recusada com origem ocupada e duas reversões. A nuvem conferida pela API do Drive bateu com o disco e o journal, e a sincronização foi registrada como `confirmada`. | Itens somente on-line, referências nativas e desconexão em ambiente isolado. A aplicação em dados reais depende de homologação específica e liberação expressa. |
+| UI-01 | A medição usa as conexões Qt de produção durante a varredura dos arquivos. A janela, o teclado e a ação de comparação no Painel foram verificados com catálogo fictício. O operador aprovou a comparação na interface. Com o Narrador ativo, a 100% e 200%, todas as paradas de Tab das cinco abas expõem nome e papel. A comparação foi feita só pelo teclado, e o foco volta ao botão de origem. | Aceite do operador ouvindo o Narrador. |
+| MIG-01 | Laboratório NTFS com colisão na renomeação, interrupções antes e depois da operação, recuperação e reversão sem sobrescrever. Laboratório no Drive de teste com três movimentos, reversão recusada com origem ocupada e duas reversões. A nuvem conferida pela API do Drive bateu com o disco e o journal, e a sincronização foi registrada como `confirmada`. | Movimentação de itens somente on-line, referências nativas e atalhos, e desconexão durante uma execução. A varredura comum no Drive não grava impressão digital, então esses itens não chegam a um plano executável. A aplicação em dados reais depende de homologação específica e liberação expressa. |
 | DIST-01 | Pacote Python testado em ambiente virtual limpo. | Instalador Windows x64, máquina limpa e licenças fazem parte da etapa 8. |
 
 ## Como repetir a validação local
@@ -151,6 +151,103 @@ O proprietário, único operador do aplicativo, confirmou o teste na
 interface da versão `0.1.0.dev11`, comparando a varredura 2 com a 1 do
 catálogo fictício. O aceite encerra o item 1, de inventário e interface.
 A verificação com o Narrador permanece pendente na matriz de homologação.
+
+## Drive: itens só na nuvem, nativos e queda da conexão · 2 de dezembro de 2026
+
+Cliente 134.0.1.0, conta da pasta autorizada. A pasta isolada
+`Homologacao externa 2026-12-02 e7c41a` foi criada pela API do Drive
+dentro da pasta fictícia 7-4F2C, e só ela foi varrida. Os itens da nuvem
+também vieram da API, sem passar pelo computador. O catálogo ficou em NTFS
+local, e cada varredura rodou pela CLI com token administrativo filtrado.
+
+Para saber se houve download, a sonda leu uma cópia do banco de metadados do
+cliente. Um item com conteúdo em cache tem a marca `content-entry`. O registro
+do cliente mostra cada pedido `alt=media`. A sonda lista a pasta pela API do
+Windows, sem abrir arquivos.
+
+| Item | Windows | Catálogo | Cópia local |
+|---|---|---|---|
+| `Documento ficticio.gdoc` e `Planilha ficticia.gsheet` | `0x80`, 199 bytes | `referencia_nativa`, sem tamanho | Nenhuma |
+| `nuvem-grande-2 ficticio.bin`, 6 MB, criado na nuvem | `0x80` | `arquivo`, disponibilidade `desconhecida`, sem impressão digital | Nenhuma depois da varredura 3, nem 1 min depois |
+| TXT pequenos criados na nuvem | `0x80` | `arquivo`, `desconhecida` | Sim. Ver a nota abaixo |
+| `local-01 ficticio.txt`, gravado pelo computador | `0x80` | `arquivo`, `desconhecida` | Sim, por ter sido gravado localmente |
+
+O cliente não expõe ao Windows nenhum atributo de item somente on-line,
+sob demanda ou off-line. Todos os itens aparecem como `0x80`, normal. Por
+isso o aplicativo registra a disponibilidade como `desconhecida`, e a regra
+correta é a já adotada: não abrir conteúdo fora do laboratório. A varredura
+lê só metadados e não provocou nenhum download.
+
+Nota sobre os downloads observados: o `ls -la` do Git Bash, usado para
+conferir a pasta, lê o início dos arquivos num volume FAT32 para decidir o
+bit de execução. Isso baixou os TXT e o primeiro arquivo de 6 MB. O download
+deste começou seis segundos antes da primeira varredura. A prova foi refeita
+com o segundo arquivo de 6 MB, sem `ls` no volume. Nas próximas
+homologações, a pasta do Drive só deve ser listada pela sonda ou pelo
+aplicativo.
+
+### Queda da conexão
+
+A queda foi simulada por uma regra temporária de saída no Firewall do
+Windows, só para o `GoogleDriveFS.exe`, das 16:53:48 às 16:55:19 UTC. A
+regra foi removida ao fim.
+
+| Passo | Resultado |
+|---|---|
+| Varredura 4 iniciada antes da queda, lendo só a raiz | `em_andamento`, 2 pastas na fila |
+| Arquivo criado na nuvem durante a queda | Não chegou a H: em 60 s. Ler o arquivo somente on-line falhou na hora com `OSError 22` |
+| Retomada da varredura 4 durante a queda | `completo`, 11 itens, sem erros |
+| Varredura 5 durante a queda | `completo`, 11 itens, sem erros |
+| Reconexão | O arquivo criado durante a queda apareceu em cerca de 15 s |
+| Varredura 6 e comparação 5 → 6 | 1 caminho novo confirmado e 11 sem diferenças |
+| Comparação 3 → 6 | 2 novos confirmados (as pastas na raiz) e 3 só vistos na recente, sem confirmação na base, porque a base nunca listou as subpastas |
+
+Durante a queda, o aplicativo trabalha com a visão local do cliente e
+não tem como saber que ela está defasada. A comparação depois da reconexão
+corrige a diferença. Para dados reais, a varredura deve ser feita com o
+cliente conectado e sem fila de envio.
+
+A tentativa de leitura durante a queda criou um registro de cache vazio,
+às 16:55:01. A varredura não lê conteúdo.
+
+Pendente: o atalho do próprio Google Drive, que o conector usado nos testes
+não cria, e o encerramento do cliente com a unidade desmontada no meio de
+uma varredura.
+
+## Narrador · 2 de dezembro de 2026
+
+A interface `0.1.0.dev13` rodou sem elevação sobre o catálogo fictício da
+pasta isolada, com o Narrador do Windows ativo. A navegação foi só pelo
+teclado. Em cada parada, a UI Automation foi lida para conferir o nome, o
+papel, o valor e o estado entregues ao Narrador. A fala em si não foi ouvida
+na sessão automatizada.
+
+- **Cinco abas, a 100% e 200%.** Ctrl+1 a Ctrl+5 chegam a cada aba, e o Tab
+  percorre cada página até o fim e volta ao início. Botões, filtros, campos,
+  árvores e tabelas têm nome. As caixas de combinação também expõem o valor
+  atual.
+- **Comparação pelo teclado.** O botão anuncia "Comparar varreduras…" com a
+  dica da ação. O diálogo abre com foco na lista, nomeada pela própria
+  instrução e com o valor `5 · Completo · …`. As setas escolheram a varredura
+  3. O resumo expõe o texto inteiro, com os mesmos números da CLI, e abre com
+  o foco em OK.
+- **Defeito corrigido: foco perdido após a tarefa.** O botão fica desativado
+  durante a tarefa, e o Qt levava o foco para a barra de abas. Ao fechar o
+  resumo, o foco ficava em "Painel". Agora o foco volta ao controle que
+  iniciou a tarefa. Isso não acontece se o usuário tiver ido para outro
+  controle durante a espera.
+- **Defeito corrigido: grupo sem nome.** Quando uma área rolável, tabela ou
+  caixa de texto recebia o foco, o Qt marcava também o viewport interno, que
+  não tinha nome. O Narrador poderia anunciar apenas "grupo". Os viewports
+  herdam o nome do controle. Depois da correção, nenhuma parada das cinco
+  abas em 200% tem viewport sem nome.
+- **Fica para o operador.** O aceite ouvindo o Narrador. O ícone do resumo
+  aparece como imagem sem nome, comportamento padrão da caixa de mensagem
+  do Qt.
+
+Suíte: 97 testes aprovados com token administrativo filtrado. Ruff aprovou
+lint e formatação. Os testes novos cobrem a volta do foco, a preservação do
+foco escolhido pelo usuário e os nomes dos viewports.
 
 ## Roteiro de homologação externa
 

@@ -9,9 +9,9 @@
 | 2 Inventário | Importador TXT, adaptador Windows, SQLite, fila retomável e relatório local inicial. | INV-01 a INV-03 e SEG-01 em estrutura fictícia. | Base em `0.1.0.dev4`, comparação de rodadas em `0.1.0.dev11`. Desconexão e casos específicos do provedor pendentes. |
 | 3 Classificação | Cadastro e vínculos, taxonomia YAML, aliases, competências, nomenclatura e triagem de duplicidades. | CLS-01, CLS-02 e DUP-01 com casos fictícios representativos. | Implementada e validada localmente em `0.1.0.dev5`. |
 | 4 Simulação | Plano persistente, riscos, dependências, aprovação e exportação. | SIM-01 e EXP-01. Simulação sem alterações na origem e no destino. | Implementada e validada localmente em `0.1.0.dev6`. |
-| 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Comparação de varreduras no Painel aceita pelo operador em `0.1.0.dev11`. Verificação com Narrador pendente. |
+| 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Comparação de varreduras no Painel aceita pelo operador em `0.1.0.dev11`. Verificação com Narrador em `0.1.0.dev13`, com duas correções de foco e nome. Falta o aceite ouvindo o Narrador. |
 | 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
-| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. |
+| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. Itens só na nuvem, referências nativas e queda da conexão verificados em `0.1.0.dev13`. Falta o atalho do Drive. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Pendente. |
 
 A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco.
@@ -208,3 +208,28 @@ interface. O próximo item é homologar a movimentação em um Drive de teste.
 - **Pendências.** Os itens somente
   on-line, as referências nativas e a desconexão em ambiente isolado. A
   migração real depende de backup independente e de liberação expressa.
+
+## Drive isolado e Narrador · 2 de dezembro de 2026
+
+- **PRs juntados.** Os PRs #8 (comparação de varreduras) e #9 (movimentação
+  no Drive de teste) foram revisados e juntados na branch da Etapa 7, com
+  95 testes aprovados sem elevação.
+- **Drive isolado.** Uma subpasta nova da pasta fictícia 7-4F2C recebeu,
+  pela API, arquivos só na nuvem, um Documento e uma Planilha Google e duas
+  subpastas. A varredura não baixou o arquivo de 6 MB somente on-line, e os
+  itens nativos entraram como `referencia_nativa`. O cliente apresenta todos
+  os itens como `0x80`, sem atributo de localidade.
+- **Queda da conexão.** Com o cliente bloqueado no firewall, a retomada e
+  uma varredura nova terminaram sem erros, com a visão local. Depois da
+  reconexão, a comparação apontou o arquivo criado na nuvem durante a queda.
+- **Narrador.** Com o Narrador ativo, a 100% e 200%, todas as paradas de
+  Tab das cinco abas expõem nome e papel, e a comparação foi feita só pelo
+  teclado. Duas correções: o foco volta ao controle que iniciou a tarefa, e
+  os viewports de áreas roláveis, tabelas e caixas de texto herdam o nome do
+  controle.
+- **Validação.** 97 testes aprovados com token administrativo filtrado.
+  Ruff aprovou lint e formatação. Os detalhes estão na
+  [matriz de homologação](HOMOLOGACAO.md).
+- **Pendências.** Atalho do próprio Google Drive, encerramento do cliente no
+  meio da varredura, aceite do operador ouvindo o Narrador e movimentação de
+  itens somente on-line ou nativos. O instalador fica para a Etapa 8.
