@@ -3,8 +3,16 @@ import os
 import re
 import stat
 from contextlib import ExitStack, contextmanager
-from ctypes import POINTER, Structure, WinDLL, byref, c_longlong, sizeof
-from ctypes.wintypes import BOOL, DWORD, HANDLE
+from ctypes import (
+    POINTER,
+    Structure,
+    WinDLL,
+    byref,
+    c_longlong,
+    create_unicode_buffer,
+    sizeof,
+)
+from ctypes.wintypes import BOOL, DWORD, HANDLE, LPWSTR
 from datetime import UTC
 from pathlib import Path
 
@@ -38,9 +46,9 @@ def local_path(value):
     return path
 
 
-def _error_from_windows(error):
+def _error_from_windows(error, *, strict_missing=False):
     code = error.winerror
-    if code in (2, 3, 15, 21, 53, 55, 64, 1167):
+    if code in (2, 3) or (not strict_missing and code in (15, 21, 53, 55, 64, 1167)):
         return FileNotFoundError(errno.ENOENT, "Caminho indisponível.")
     if code == 5:
         return PermissionError(errno.EACCES, "Acesso negado.")
@@ -48,12 +56,20 @@ def _error_from_windows(error):
 
 
 @contextmanager
-def path_handle(path, extra_access=0, *, share_write=True, no_recall=False):
+def path_handle(
+    path,
+    extra_access=0,
+    *,
+    share_write=True,
+    share_read=True,
+    no_recall=False,
+    strict_missing=False,
+):
     try:
         handle = win32file.CreateFile(
             str(path),
             ntsecuritycon.FILE_READ_ATTRIBUTES | extra_access,
-            win32con.FILE_SHARE_READ
+            (win32con.FILE_SHARE_READ if share_read else 0)
             | (win32con.FILE_SHARE_WRITE if share_write else 0),
             None,
             win32con.OPEN_EXISTING,
@@ -70,7 +86,7 @@ def path_handle(path, extra_access=0, *, share_write=True, no_recall=False):
         finally:
             handle.Close()
     except pywintypes.error as error:
-        raise _error_from_windows(error) from None
+        raise _error_from_windows(error, strict_missing=strict_missing) from None
 
 
 class UnsafePathError(OSError):
@@ -83,7 +99,14 @@ def directory_identity(info):
 
 
 @contextmanager
-def directory_handle(path, extra_access=0, *, expected_root=None, require_local=False):
+def directory_handle(
+    path,
+    extra_access=0,
+    *,
+    expected_root=None,
+    require_local=False,
+    share_final_write=False,
+):
     with ExitStack() as stack:
         for component in (*reversed(path.parents), path):
             access = (
@@ -93,7 +116,10 @@ def directory_handle(path, extra_access=0, *, expected_root=None, require_local=
             )
             handle, info = stack.enter_context(
                 path_handle(
-                    component, access, share_write=False, no_recall=require_local
+                    component,
+                    access,
+                    share_write=share_final_write and component == path,
+                    no_recall=require_local,
                 )
             )
             if not info[0] & DIRECTORY:
@@ -125,11 +151,27 @@ class _FileBasicInfo(Structure):
     ]
 
 
-_get_file_information = WinDLL(
-    "kernel32", use_last_error=True
-).GetFileInformationByHandleEx
+_kernel32 = WinDLL("kernel32", use_last_error=True)
+_get_file_information = _kernel32.GetFileInformationByHandleEx
 _get_file_information.argtypes = (HANDLE, DWORD, POINTER(_FileBasicInfo), DWORD)
 _get_file_information.restype = BOOL
+_get_volume_by_handle = _kernel32.GetVolumeInformationByHandleW
+_get_volume_by_handle.argtypes = (
+    HANDLE,
+    LPWSTR,
+    DWORD,
+    POINTER(DWORD),
+    POINTER(DWORD),
+    POINTER(DWORD),
+    LPWSTR,
+    DWORD,
+)
+_get_volume_by_handle.restype = BOOL
+
+# O Google Drive para computador apresenta uma unidade virtual como FAT32 com
+# armazenamento remoto. Esse volume não oferece vínculos físicos e informa zero.
+_REMOTE_STORAGE = 0x00000100
+_HARD_LINKS = 0x00400000
 
 
 def local_ntfs(path):
@@ -143,11 +185,58 @@ def local_ntfs(path):
         return False
 
 
+def _drive_fs(file_system, flags):
+    return (
+        file_system == "FAT32"
+        and bool(flags & _REMOTE_STORAGE)
+        and not flags & _HARD_LINKS
+    )
+
+
+def drive_fs_volume(path):
+    """Unidade virtual do Google Drive para computador, conferida pelo volume."""
+    try:
+        _, _, _, flags, file_system = win32api.GetVolumeInformation(path.anchor)
+        return (
+            win32file.GetDriveType(path.anchor) == win32con.DRIVE_FIXED
+            and bool(win32file.GetVolumeNameForVolumeMountPoint(path.anchor))
+            and _drive_fs(file_system, flags)
+        )
+    except pywintypes.error:
+        return False
+
+
+def drive_fs_label(path):
+    """Rótulo do volume do Drive para computador, que traz a conta, ou ``None``.
+
+    O cliente dá o mesmo número de série a todas as contas e troca o índice dos
+    arquivos a cada reinício. O rótulo é o que distingue uma conta da outra.
+    """
+    if not drive_fs_volume(path):
+        return None
+    try:
+        label = win32api.GetVolumeInformation(path.anchor)[0]
+    except pywintypes.error:
+        return None
+    return f"drivefs:{label}" if label else None
+
+
+def drive_fs_handle(handle):
+    flags = DWORD()
+    file_system = create_unicode_buffer(32)
+    if not _get_volume_by_handle(
+        int(handle), None, 0, None, None, byref(flags), file_system, 32
+    ):
+        return False
+    return _drive_fs(file_system.value, flags.value)
+
+
 def file_fingerprint(handle, info):
     attributes, _, _, modified, _, high, low, links, _, _ = info
     if (
         attributes & (DIRECTORY | NONLOCAL_ATTRIBUTES | REPARSE_POINT)
-        or links != 1
+        # Zero vínculos só é aceito no volume sem suporte a vínculos físicos.
+        or not (links == 1 or (links == 0 and drive_fs_handle(handle)))
         or win32file.GetFileType(handle) != win32file.FILE_TYPE_DISK
     ):
         raise UnsafePathError("A localidade ou a identidade do arquivo é incerta.")
@@ -229,7 +318,7 @@ def current_user_sid():
         token.Close()
 
 
-def create_private_directory(path, user_sid):
+def create_private_directory(path, user_sid, *, exist_ok=True):
     if win32file.GetDriveType(path.anchor) != win32con.DRIVE_FIXED:
         raise PermissionError("Use um volume local fixo para o catálogo.")
     if (
@@ -252,6 +341,8 @@ def create_private_directory(path, user_sid):
         except pywintypes.error as error:
             if error.winerror != 183:
                 raise _error_from_windows(error) from None
+            if not exist_ok:
+                raise FileExistsError("A pasta protegida já existe.") from None
 
 
 def verify_private_permissions(handle, user_sid, *, directory=False):

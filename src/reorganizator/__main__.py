@@ -62,6 +62,13 @@ def _parser():
         "relatorio", help="Exibir o resumo agregado de um inventário"
     )
     report_parser.add_argument("id", type=int)
+    compare_parser = commands.add_parser(
+        "comparar", help="Comparar duas varreduras encerradas da mesma origem"
+    )
+    compare_parser.add_argument("base", type=int, help="ID da varredura anterior")
+    compare_parser.add_argument(
+        "recente", type=int, help="ID da varredura mais recente"
+    )
     classify_parser = commands.add_parser(
         "classificar", help="Classificar um inventário concluído"
     )
@@ -174,6 +181,43 @@ def _parser():
     export_parser.add_argument(
         "--saida", type=Path, help="Arquivo novo em pasta local protegida"
     )
+    migration = commands.add_parser(
+        "laboratorio-migracao", help="Homologar migração em arquivos fictícios"
+    )
+    actions = migration.add_subparsers(dest="acao_migracao", required=True)
+    prepare = actions.add_parser(
+        "preparar", help="Criar um laboratório e um plano fictícios"
+    )
+    prepare.add_argument(
+        "--drive",
+        type=Path,
+        help="Pasta autorizada no Google Drive para computador. Sem ela, NTFS local",
+    )
+    execute = actions.add_parser("executar", help="Mover operações aprovadas")
+    execute.add_argument("laboratorio", help="ID gerado pelo comando preparar")
+    execute.add_argument("id", type=int, help="ID do plano")
+    execute.add_argument("--operacoes", type=_ids, required=True)
+    execute.add_argument("--confirmar", help="Código da prévia do mesmo lote")
+    recovery = actions.add_parser("recuperar", help="Conferir tentativas interrompidas")
+    recovery.add_argument("laboratorio")
+    reverse = actions.add_parser("reverter", help="Reverter execuções confirmadas")
+    reverse.add_argument("laboratorio")
+    reverse.add_argument(
+        "--execucoes", required=True, help="IDs do journal separados por vírgula"
+    )
+    reverse.add_argument("--confirmar", help="Código da prévia do mesmo lote")
+    sync = actions.add_parser(
+        "conferir-sincronizacao",
+        help="Registrar o que o operador viu no site do Drive",
+    )
+    sync.add_argument("laboratorio")
+    sync.add_argument(
+        "--resultado", choices=("confirmada", "divergente"), required=True
+    )
+    sync.add_argument("--ate", type=int, help="Último seq conferido do journal")
+    journal = actions.add_parser("journal", help="Consultar o registro de migração")
+    journal.add_argument("laboratorio")
+    journal.add_argument("--apos", type=int, default=0)
     return parser
 
 
@@ -282,6 +326,34 @@ def _classification_report(db, args):
     )
 
 
+def _migration_report(args):
+    from .planning import migration
+    from .planning.migration_lab import prepare_lab
+
+    if args.catalogo is not None or args.formato != "json":
+        raise ValueError("O laboratório usa catálogo próprio e resposta em JSON.")
+    if args.acao_migracao == "preparar":
+        return prepare_lab(args.drive)
+    if args.acao_migracao == "conferir-sincronizacao":
+        return migration.confirm_sync(
+            args.laboratorio,
+            result=args.resultado,
+            through=args.ate,
+            operator=_operator(),
+        )
+    if args.acao_migracao == "executar":
+        return migration.execute(
+            args.laboratorio, args.id, args.operacoes, confirm=args.confirmar
+        )
+    if args.acao_migracao == "recuperar":
+        return migration.recover(args.laboratorio)
+    if args.acao_migracao == "reverter":
+        return migration.reverse(
+            args.laboratorio, args.execucoes.split(","), confirm=args.confirmar
+        )
+    return migration.journal(args.laboratorio, after=args.apos)
+
+
 def main():
     args = _parser().parse_args()
     if sys.platform != "win32":
@@ -290,15 +362,33 @@ def main():
 
     from .catalog import open_catalog
     from .inventory import check_scan_placement, import_map, resume_scan, start_scan
+    from .reconciliation import compare_scans
     from .reports import inventory_report, write_report
 
     try:
+        if args.comando == "laboratorio-migracao":
+            sys.stdout.reconfigure(encoding="utf-8")
+            result = _migration_report(args)
+            write_report(result, sys.stdout, "json")
+            if args.acao_migracao in ("executar", "reverter", "recuperar"):
+                return int(
+                    any(
+                        item.get("estado")
+                        in ("bloqueada", "intervencao", "nao_executada")
+                        for item in result.get("itens", ())
+                    )
+                )
+            return 0
         directory = (
             args.catalogo or Path(os.environ["LOCALAPPDATA"]) / "ReorganizatorPro"
         )
         if args.comando == "varrer":
             check_scan_placement(args.origem, directory)
         with open_catalog(directory) as db:
+            if args.comando == "comparar":
+                report = compare_scans(db, args.base, args.recente)
+                write_report(report, sys.stdout, args.formato)
+                return 0
             if args.comando in ("classificar", "revisar", "sugestoes", "duplicidades"):
                 sys.stdout.reconfigure(encoding="utf-8")
                 write_report(_classification_report(db, args), sys.stdout, args.formato)
@@ -337,10 +427,12 @@ def main():
         )
         return 1
     except KeyboardInterrupt:
-        print(
-            "Operação interrompida. Use retomar se houver uma varredura pendente.",
-            file=sys.stderr,
+        message = (
+            "Operação interrompida. Use laboratorio-migracao recuperar."
+            if args.comando == "laboratorio-migracao"
+            else "Operação interrompida. Use retomar se houver uma varredura pendente."
         )
+        print(message, file=sys.stderr)
         return 130
     return 0
 

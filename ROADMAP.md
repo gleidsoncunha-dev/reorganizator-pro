@@ -6,12 +6,12 @@
 |---|---|---|---|
 | 0 Diagnóstico | Leitura integral do mapa, métricas, padrões, riscos e taxonomia preliminar. | Integridade estrutural, contagens reconciliadas e decisões ligadas às evidências. | Concluída com mapa textual. |
 | 1 Especificação | PRD, SPEC, plano documental, roadmap e instruções do projeto. | Documentos coerentes, critérios de aceite vinculados e decisões de arquitetura registradas. | Documentação inicial para homologação. |
-| 2 Inventário | Importador TXT, adaptador Windows, SQLite, fila retomável e relatório local inicial. | INV-01 a INV-03 e SEG-01 em estrutura fictícia. | Base e relatório em `0.1.0.dev4`. Reconciliação e homologação do provedor pendentes. |
+| 2 Inventário | Importador TXT, adaptador Windows, SQLite, fila retomável e relatório local inicial. | INV-01 a INV-03 e SEG-01 em estrutura fictícia. | Base em `0.1.0.dev4`, comparação de rodadas em `0.1.0.dev11`. Desconexão e casos específicos do provedor pendentes. |
 | 3 Classificação | Cadastro e vínculos, taxonomia YAML, aliases, competências, nomenclatura e triagem de duplicidades. | CLS-01, CLS-02 e DUP-01 com casos fictícios representativos. | Implementada e validada localmente em `0.1.0.dev5`. |
 | 4 Simulação | Plano persistente, riscos, dependências, aprovação e exportação. | SIM-01 e EXP-01. Simulação sem alterações na origem e no destino. | Implementada e validada localmente em `0.1.0.dev6`. |
-| 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Implementada e validada localmente em `0.1.0.dev7`; revisão de propostas em `0.1.0.dev8`. Homologação visual e de usabilidade pendente. |
-| 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Liberação condicionada à homologação e à autorização expressa. |
-| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Pendente. |
+| 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Comparação de varreduras no Painel aceita pelo operador em `0.1.0.dev11`. Verificação com Narrador em `0.1.0.dev13`, com duas correções de foco e nome. O operador dispensou o aceite ouvindo o Narrador. |
+| 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
+| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. Itens só na nuvem, referências nativas, atalho do Drive e queda da conexão verificados em `0.1.0.dev13`. O atalho do Drive é indistinguível de um arquivo pelo Windows. Encerramento do cliente no meio da varredura e comparação entre sessões do cliente em `0.1.0.dev14`. Movimentação de itens só na nuvem, nativos e atalhos fica para a liberação da migração, fora da `0.1.0`. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Pendente. |
 
 A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco.
@@ -88,3 +88,189 @@ Limitações e próximos passos: edição de categoria por item e proposta de re
 Validação em Windows x64 com Python 3.14.4: 66 testes aprovados com a suíte executada como usuário não elevado. Ruff aprovou lint e formatação. Os testes novos cobrem o registro por acréscimo, a decisão repetida sem duplicidade, a correção com categoria e com destino, as recusas de validação, o histórico, os totais, a preservação da proposta das regras, a simulação com rejeitadas fora e destino corrigido, o aviso de plano desatualizado, a exportação, o comando `revisar` e o fluxo pela janela com a origem idêntica. O wheel `0.1.0.dev8` foi instalado em ambiente limpo. O smoke repetiu o fluxo da interface até a exportação XLSX, com catálogo na versão de esquema 5. `revisar` pela CLI instalada registrou a correção e o plano anterior passou a indicar uma revisão posterior. A origem fictícia ficou intacta.
 
 Pendências: a homologação visual e de usabilidade com a equipe, a reconciliação incremental da etapa 2, a fase 7 com arquivos fictícios em volume e o instalador da fase 8 continuam no roadmap. Mudanças efetivas de taxonomia continuam nos YAMLs validados pelo administrador nas configurações.
+
+
+## Etapa 6 · laboratório de migração · 2 de dezembro de 2026
+
+- **Escopo.** `laboratorio-migracao preparar` cria um catálogo isolado com três arquivos gerados pela CLI, duas raízes privadas de NTFS local e um plano cadastrado. As identidades verificadas durante a criação e os SHA-256 esperados vinculam as operações aos arquivos do laboratório. O catálogo comum mantém o fluxo de simulação. A aplicação de arquivos reais continua condicionada à homologação do provedor, a backup independente e à autorização expressa.
+- **Execução.** O operador aprova as operações no fluxo existente e confirma um código específico da prévia do lote. O executor verifica a versão da política, o plano, a decisão vigente, o caminho, a identidade dos diretórios, a impressão digital da origem e a ausência do destino. O Windows renomeia o arquivo pelo identificador aberto e resolve o nome no diretório de destino verificado. A renomeação recusa substituição. Não há cópia seguida de exclusão. Os diretórios do laboratório são preparados antes da execução.
+- **Registro e recuperação.** A migração SQLite 006 acrescenta o vínculo do laboratório, os arquivos fictícios e o journal, preservando os catálogos anteriores. Uma trava exclusiva serializa os comandos de migração do mesmo laboratório. Cada tentativa registra a intenção em transação durável antes de mover, seguida da verificação de identidade, conteúdo e localização. A recuperação verifica os dois caminhos e registra execução recuperada, ausência de execução ou estado que exige intervenção. Ela não move arquivos. A reversão aceita uma execução confirmada ou lote com nova prévia, preserva caminhos ocupados e registra o vínculo com a ação original. O campo de sincronização é `nao_se_aplica` para NTFS local.
+- **Interface.** O catálogo do laboratório pode ser aberto pela interface. A aba **Operações** mostra no histórico da operação as migrações e reversões, com estado e horário. O comando que escreve é a CLI do laboratório, documentada no [README](README.md#etapa-6--laboratório-de-migração).
+
+**Validação local.** Windows x64 com Python 3.14.4. Pytest aprovou 80 testes,
+incluindo 14 cenários da etapa 6. O MIG-01 exercitou colisão criada durante a
+renomeação, destino ocupado na reversão, encerramento abrupto do processo antes
+e depois da chamada nativa, controle de aprovações, troca de diretório, junção
+para fora da raiz, alterações antes da leitura e confirmação de histórico
+na interface Qt em modo `offscreen`. Ruff aprovou lint e formatação.
+
+**Empacotamento.** O wheel `reorganizator_pro-0.1.0.dev9-py3-none-any.whl`
+foi construído e instalado em um ambiente virtual isolado. A CLI instalada
+confirmou três movimentos e três reversões no laboratório, sem tentativas
+pendentes. A janela foi aberta em modo `offscreen`. O catálogo ficou no esquema
+6, com `integrity_check` e `foreign_key_check` aprovados. SHA-256 do wheel:
+`836be5de7307e91a0adabd26ec8f6a504b00c4d03d4bf7bf146d21f2d7e7b3fb`.
+
+**Publicação.** O código do laboratório integra um PR sobre a branch de revisão
+da etapa 5, cuja integração à base ainda está pendente. O projeto não configura
+CI ou deploy. O wheel foi verificado localmente. A distribuição com instalador
+Windows pertence à etapa 8. O aceite visual humano e os testes no Google Drive
+continuam no roadmap.
+
+## Etapa 7 · testes e homologação · 2 de dezembro de 2026
+
+- **Regressão e segurança.** 83 testes aprovados sem elevação no Windows x64.
+  Ruff aprovou lint e formatação. O teste adicional cobre arquivos somente
+  on-line e de localidade incerta com atributos simulados, além de atalhos e
+  referências nativas. O laboratório NTFS repetiu movimentos e reversões.
+- **UI-01.** 300.000 itens em NTFS com arquivos fictícios. Maior p95 de
+  38,57 ms entre as três consultas e pausa em 183,09 ms. A retomada conservou
+  o catálogo íntegro. A janela ganhou rolagem por aba, foco visível e valores
+  completos dos seletores em dicas de tela. Verificação visual no Qt Windows
+  a 100% e 200%, com regressão de teclado automatizada.
+- **Google Drive virtual.** Varredura de metadados concluída em subpasta
+  fictícia autorizada, sem erros. Contou três arquivos, um atalho e uma pasta.
+  Um ramo protegido ficou fora do catálogo. A conferência preservou os
+  metadados observados. Itens somente on-line, referências e atalhos nativos
+  e desconexão seguem para um ambiente isolado.
+- **Publicação.** Versão `0.1.0.dev10` e wheel validados localmente. A
+  entrega segue em PR sobre a branch de laboratório da etapa 6, cuja
+  integração ainda está pendente. O projeto não tem CI ou deploy configurado.
+  O instalador Windows e a validação em máquina limpa pertencem à etapa 8.
+
+A [matriz de homologação](HOMOLOGACAO.md) registra evidências e comandos para
+repetir a etapa. A validação com leitor de tela segue pendente.
+
+## Comparação de varreduras · 2 de dezembro de 2026
+
+A migração 007 grava a leitura completa de cada pasta na mesma transação dos
+itens. Rodadas anteriores mantêm o catálogo e suas observações. Elas não
+recebem evidência retroativa de leitura. Rodadas parciais podem ser comparadas.
+Uma ausência só é confirmada quando a rodada correspondente terminou a
+enumeração da pasta pai. Filhos de pasta removida, inacessível ou não
+visitada ficam indeterminados. O resumo é agregado por caminho relativo e
+metadados. Cada nova varredura enumera a origem novamente.
+
+O comando `comparar` e o botão **Comparar varreduras** no Painel trabalham
+com duas rodadas encerradas da mesma origem, identidade de raiz e política.
+No Drive para computador, a partir da `0.1.0.dev14`, a conta substitui a
+identidade de raiz, como registrado na seção seguinte de encerramento do cliente.
+O [roteiro de homologação](HOMOLOGACAO.md#roteiro-de-homologação-externa) inclui
+os valores esperados na comparação e a revisão por teclado.
+
+**Validação local.** Windows x64, Python 3.14.4 e massa fictícia em NTFS.
+Foram aprovados 88 testes com o token administrativo filtrado e um caminho
+temporário curto. Ruff aprovou lint e formatação. A CLI do pacote retornou
+os mesmos totais em JSON e CSV. O seletor e o resumo foram exercitados
+pelo teclado e inspecionados no Qt Windows a 100% e 200%. O SQLite
+confirmou esquema 7, integridade e chaves estrangeiras. A origem
+fictícia manteve conteúdo, nomes e horário de modificação durante a
+comparação.
+
+**Pacote e publicação.** O wheel `0.1.0.dev11` foi instalado e conferido
+em ambiente virtual isolado. SHA-256:
+`588fca8c3b1e6b9c9d6d5e0ce46b7b9b76a120d31d0769855e58d638bfd608ec`.
+A entrega segue em PR sobre a branch da Etapa 7, cujo PR está em rascunho.
+O repositório segue sem CI ou deploy configurado. A verificação com Narrador,
+a movimentação em Drive de teste e o instalador da Etapa 8 continuam pendentes.
+
+**Aceite do item 1.** Em 2 de dezembro de 2026, o proprietário e único
+operador confirmou a comparação das varreduras fictícias 2 e 1 no Painel.
+O [registro do aceite](HOMOLOGACAO.md) encerra a revisão de inventário e
+interface. O próximo item é homologar a movimentação em um Drive de teste.
+
+## Movimentação no Drive de teste · 2 de dezembro de 2026
+
+- **Perfil de volume.** A migração 008 acrescenta o perfil de volume à
+  varredura e ao laboratório, a pasta do laboratório no Drive e a tabela de
+  conferências de sincronização. Catálogos anteriores recebem os perfis
+  padrão, sem mudança de comportamento.
+- **Zero vínculos.** A unidade do Google Drive para computador informa zero
+  vínculos por arquivo. A impressão digital aceita esse valor só quando o
+  volume do handle é FAT32 com armazenamento remoto e sem vínculos físicos.
+  Nos demais volumes continua valendo exatamente um vínculo. A varredura comum
+  no Drive segue sem impressão digital.
+- **Laboratório.** `preparar --drive` mantém catálogo, trava e cadastro em
+  NTFS local. Só `origem` e `destino` vão para uma subpasta nova dentro da
+  pasta autorizada. Cada abertura confere o volume e a identidade dessa
+  subpasta.
+- **Sincronização.** No Drive, o journal mostra `pendente` até o operador
+  registrar `confirmada` ou `divergente` com `conferir-sincronizacao`. No
+  NTFS local continua `nao_se_aplica`. Atende à exigência da SPEC de manter
+  a confirmação no disco e a sincronização como evidências separadas.
+- **Validação.** 95 testes aprovados com token administrativo filtrado e Ruff
+  limpo. No Drive real, com o cliente 134.0.1.0, foram 3 movimentos
+  confirmados, 1 reversão bloqueada com a origem ocupada e 2 reversões
+  confirmadas. Os SHA-256 ficaram estáveis depois de 30 s de sincronização.
+  Os detalhes estão na [matriz de homologação](HOMOLOGACAO.md).
+- **Aceite do item 2.** A nuvem, conferida pela API do Drive com a
+  autorização do operador, bateu com o disco e o journal, inclusive no
+  SHA-256 dos três arquivos. A sincronização foi registrada como `confirmada`
+  até a entrada 5, o que encerra o item 2.
+- **Pendências.** Os itens somente
+  on-line, as referências nativas e a desconexão em ambiente isolado. A
+  migração real depende de backup independente e de liberação expressa.
+
+## Drive isolado e Narrador · 2 de dezembro de 2026
+
+- **PRs juntados.** Os PRs #8 (comparação de varreduras) e #9 (movimentação
+  no Drive de teste) foram revisados e juntados na branch da Etapa 7, com
+  95 testes aprovados sem elevação.
+- **Drive isolado.** Uma subpasta nova da pasta fictícia 7-4F2C recebeu,
+  pela API, arquivos só na nuvem, um Documento e uma Planilha Google e duas
+  subpastas. A varredura não baixou o arquivo de 6 MB somente on-line, e os
+  itens nativos entraram como `referencia_nativa`. O cliente apresenta todos
+  os itens como `0x80`, sem atributo de localidade.
+- **Queda da conexão.** Com o cliente bloqueado no firewall, a retomada e
+  uma varredura nova terminaram sem erros, com a visão local. Depois da
+  reconexão, a comparação apontou o arquivo criado na nuvem durante a queda.
+- **Narrador.** Com o Narrador ativo, a 100% e 200%, todas as paradas de
+  Tab das cinco abas expõem nome e papel, e a comparação foi feita só pelo
+  teclado. Duas correções: o foco volta ao controle que iniciou a tarefa, e
+  os viewports de áreas roláveis, tabelas e caixas de texto herdam o nome do
+  controle.
+- **Validação.** 97 testes aprovados com token administrativo filtrado.
+  Ruff aprovou lint e formatação. Os detalhes estão na
+  [matriz de homologação](HOMOLOGACAO.md).
+- **Atalho do Drive.** O atalho criado pelo operador aparece no Windows como
+  arquivo comum, com o nome, o tamanho e a data do original, e entra no
+  inventário como `arquivo`. Não foi aberto nem baixado. Reconhecê-lo exige
+  consultar a API do Drive ou o banco interno do cliente. Por decisão do
+  operador, a `0.1.0` sai com essa limitação registrada e o reconhecimento
+  fica para uma versão posterior.
+- **Narrador dispensado.** O operador decidiu não fazer o aceite ouvindo o
+  Narrador. A verificação pela UI Automation fica como evidência.
+- **Pendências.** Encerramento do cliente no meio da varredura e
+  movimentação de itens somente on-line ou nativos. O instalador fica para a Etapa 8.
+
+## Encerramento do cliente do Drive · 2 de dezembro de 2026
+
+- **Teste.** Com autorização do operador, o Google Drive para computador foi
+  fechado pelo menu **Sair** no meio da varredura 8 da pasta isolada, que
+  tinha lido só a raiz. As unidades G:, H: e I: ficaram desmontadas. A
+  retomada encerrou a rodada como `parcial`, com as 2 pastas da fila como
+  `indisponivel`, sem erro de execução. O catálogo seguiu íntegro.
+- **Defeito encontrado.** O cliente troca o índice de arquivo das pastas a
+  cada reinício (16:11, 20:11, sozinho, e 21:48 no teste). A pasta isolada
+  teve as identidades `…:338`, `…:18822` e `…:331`. As três contas montadas
+  têm o mesmo número de série de volume. Com isso, a comparação recusava
+  rodadas do Drive feitas em sessões diferentes do cliente.
+- **Correção.** A migração 009 grava em cada varredura do Drive a conta, pelo
+  rótulo do volume. Ali, a comparação exige a mesma conta, o mesmo caminho e
+  a mesma política. Em NTFS continua valendo a identidade da pasta raiz.
+  Retomada, simulação e laboratório mantêm a exigência da identidade
+  original. Novo teste cobre a pasta recriada, outra conta e rodada sem conta.
+- **Verificação no Drive.** Varredura 10 completa e 11 só na raiz. Novo
+  fechamento e reabertura do cliente. A retomada da 11 terminou `parcial`,
+  com 2 pastas `caminho_alterado_ou_inseguro`, sem seguir com a identidade
+  trocada. A varredura 12 terminou completa, e a comparação 10 → 12 deu
+  13 itens sem diferenças. A comparação 9 → 12 continua recusada, porque a 9
+  é anterior à migração.
+- **Migração.** Por decisão do operador, a movimentação de itens só na nuvem,
+  referências nativas e atalhos, e a desconexão durante uma execução ficam
+  para a liberação da migração, fora da `0.1.0`. Esses itens não têm
+  impressão digital na varredura comum e não chegam a um plano executável.
+- **Validação.** Versão `0.1.0.dev14`, esquema 9. 98 testes aprovados com
+  token administrativo filtrado. Ruff aprovou lint e formatação.
+- **Pendências antes da Etapa 8.** Integrar à `main` a cadeia de PRs das
+  etapas 4 a 7.

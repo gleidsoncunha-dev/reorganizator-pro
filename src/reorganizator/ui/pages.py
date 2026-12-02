@@ -138,6 +138,10 @@ class DashboardPage(QWidget):
         self.scan_button = _button("&Varrer origem…", window.scan, primary=True)
         self.pause_button = _button("&Pausar varredura", window.pause)
         self.resume_button = _button("&Retomar varredura", window.resume_scan)
+        self.compare_button = _button("Co&mparar varreduras…", window.compare_inventory)
+        self.compare_button.setToolTip(
+            "Selecione uma varredura encerrada com uma anterior da mesma origem."
+        )
         self.classify_button = _button("&Classificar inventário", window.classify)
         self.simulate_button = _button("&Simular plano…", window.simulate)
         self.duplicates_button = _button("Consultar &duplicidades", window.duplicates)
@@ -152,6 +156,7 @@ class DashboardPage(QWidget):
                     self.resume_button,
                 ),
             ),
+            ("", (self.compare_button,)),
             (
                 "Classificação",
                 (self.classify_button, self.duplicates_button, self.hash_button),
@@ -253,6 +258,9 @@ class DashboardPage(QWidget):
         self.scan_button.setEnabled(not busy and not scan_pending)
         self.pause_button.setEnabled(scanning)
         self.resume_button.setEnabled(not busy and scan_pending)
+        self.compare_button.setEnabled(
+            not busy and bool(self.main.scan_comparison_bases())
+        )
         self.classify_button.setEnabled(not busy and has_inventory)
         self.simulate_button.setEnabled(not busy and has_classification)
         self.duplicates_button.setEnabled(not busy and has_classification)
@@ -1101,7 +1109,7 @@ class OperationsPage(QWidget):
         lower = QSplitter(Qt.Horizontal)
         self.details = _details()
         self.history = _details()
-        self.history.setAccessibleName("Histórico de revisões da operação")
+        self.history.setAccessibleName("Histórico de revisões e migração da operação")
         for title, widget in (("Detalhes", self.details), ("Histórico", self.history)):
             box = QGroupBox(title)
             QVBoxLayout(box).addWidget(widget)
@@ -1230,25 +1238,38 @@ class OperationsPage(QWidget):
         self.details.setPlainText("\n".join(lines))
         self.history.setPlainText("Carregando…")
         self.main.catalog.read(
-            browse.operation_history,
+            browse.operation_activity,
             self.main.context.plan,
             row["operacao"],
             on_result=self._history,
             on_error=self.main.show_error,
         )
 
-    def _history(self, entries):
-        if not entries:
-            self.history.setPlainText("Nenhuma revisão registrada.")
-            return
-        self.history.setPlainText(
-            "\n".join(
-                f"{text.local_time(entry['registrado_utc'])} · {text.label(entry['acao'])}"
-                f" · {entry['operador']}"
-                + (f" · destino {entry['destino']}" if entry["destino"] else "")
-                + ("" if entry["vale_para_estado_atual"] else " · superada por mudança")
-                for entry in entries
+    def _history(self, activity):
+        entries = [
+            f"{text.local_time(entry['registrado_utc'])} · {text.label(entry['acao'])}"
+            f" · {entry['operador']}"
+            + (f" · destino {entry['destino']}" if entry["destino"] else "")
+            + ("" if entry["vale_para_estado_atual"] else " · superada por mudança")
+            for entry in activity["revisoes"]
+        ]
+        states = {
+            "pendente": "pendente de recuperação",
+            "confirmada": "confirmada",
+            "recuperada": "confirmada na recuperação",
+            "nao_executada": "não executada",
+            "intervencao": "com intervenção pendente",
+        }
+        migration = []
+        for entry in activity["migracao"]:
+            label = "Migração" if entry["action"] == "executar" else "Reversão"
+            code = f" · {entry['error_code']}" if entry["error_code"] else ""
+            migration.append(
+                f"{text.local_time(entry['time'])} · {label} {states[entry['state']]}"
+                f" · {entry['operator']}{code}"
             )
+        self.history.setPlainText(
+            "\n".join([*migration, *entries]) or "Nenhuma revisão registrada."
         )
 
     # Ações

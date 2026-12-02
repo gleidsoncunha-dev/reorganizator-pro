@@ -5,18 +5,23 @@ from dataclasses import dataclass
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QAbstractScrollArea,
+    QApplication,
     QComboBox,
-    QHBoxLayout,
+    QFrame,
+    QGridLayout,
     QLabel,
     QMainWindow,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from .. import __version__, browse
+from ..reconciliation import COMPARISON_LABELS, compare_scans, comparison_bases
 from . import jobs, text
 from .dialogs import Dialogs
 from .pages import (
@@ -60,6 +65,7 @@ class MainWindow(QMainWindow):
         self._scanning = False
         self._announced_scan = None
         self._closing = False
+        self._focus_return = None
 
         central = QWidget()
         layout = QVBoxLayout(central)
@@ -68,22 +74,25 @@ class MainWindow(QMainWindow):
         notice.setWordWrap(True)
         layout.addWidget(notice)
 
-        bar = QHBoxLayout()
+        bar = QGridLayout()
         self.inventory_combo = QComboBox()
         self.classification_combo = QComboBox()
         self.plan_combo = QComboBox()
-        for name, combo in (
+        selectors = (
             ("&Inventário", self.inventory_combo),
             ("C&lassificação", self.classification_combo),
             ("&Plano", self.plan_combo),
-        ):
+        )
+        for column, (name, combo) in enumerate(selectors):
             caption = QLabel(name)
             caption.setBuddy(combo)
             combo.setAccessibleName(name.replace("&", ""))
-            combo.setMinimumContentsLength(18)
+            combo.currentTextChanged.connect(combo.setToolTip)
+            combo.setMinimumContentsLength(10)
             combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            bar.addWidget(caption)
-            bar.addWidget(combo, 1)
+            bar.addWidget(caption, 0, column)
+            bar.addWidget(combo, 1, column)
+            bar.setColumnStretch(column, 1)
         self.inventory_combo.currentIndexChanged.connect(self._inventory_changed)
         self.classification_combo.currentIndexChanged.connect(
             self._classification_changed
@@ -91,7 +100,7 @@ class MainWindow(QMainWindow):
         self.plan_combo.currentIndexChanged.connect(self._plan_changed)
         refresh = QPushButton("Atualizar (F5)")
         refresh.clicked.connect(self.refresh)
-        bar.addWidget(refresh)
+        bar.addWidget(refresh, 1, 3)
         layout.addLayout(bar)
 
         self.tabs = QTabWidget()
@@ -107,9 +116,21 @@ class MainWindow(QMainWindow):
             (self.operations, "Operações"),
             (self.settings, "Configurações"),
         ):
-            self.tabs.addTab(page, title)
+            area = QScrollArea()
+            area.setWidgetResizable(True)
+            area.setFrameShape(QFrame.Shape.NoFrame)
+            area.setObjectName("pageScroll")
+            area.setAccessibleName(f"Conteúdo de {title}")
+            area.setWidget(page)
+            self.tabs.addTab(area, title)
         layout.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
+        # O Qt também marca o viewport como focado quando uma área rolável,
+        # tabela ou caixa de texto recebe o foco. Sem nome, o leitor de tela
+        # anunciaria apenas "grupo".
+        for area in self.findChildren(QAbstractScrollArea):
+            if area.accessibleName() and not area.viewport().accessibleName():
+                area.viewport().setAccessibleName(area.accessibleName())
 
         self.status_label = QLabel("Abrindo o catálogo…")
         self.status_label.setAccessibleName("Situação")
@@ -127,7 +148,11 @@ class MainWindow(QMainWindow):
                 lambda number=number: self.tabs.setCurrentIndex(number)
             )
         QShortcut(QKeySequence(Qt.Key_F5), self).activated.connect(self.refresh)
-        self.resize(1280, 860)
+        available = self.screen().availableGeometry()
+        self.resize(
+            min(1280, available.width() * 9 // 10),
+            min(860, available.height() * 9 // 10),
+        )
         self.open_catalog(directory)
 
     # Catálogo e contexto
@@ -221,6 +246,7 @@ class MainWindow(QMainWindow):
             combo.setCurrentIndex(position)
         combo.setEnabled(bool(entries))
         combo.blockSignals(False)
+        combo.setToolTip(combo.currentText())
 
     def _fill_classifications(self, selected):
         inventory = self.inventory_combo.currentData()
@@ -299,6 +325,35 @@ class MainWindow(QMainWindow):
         self.operations.update_actions(busy, self.context)
         self.classification_page.update_actions(busy, self.context)
         self.settings.update_actions(self.catalog is not None and self.catalog.busy)
+        self._return_focus()
+
+    def _return_focus(self):
+        """Devolve o foco ao controle que iniciou a tarefa.
+
+        Durante a tarefa o controle fica desativado e o Qt leva o foco adiante.
+        No fim, o leitor de tela deve retomar do mesmo ponto. Se o usuário foi
+        para outro controle enquanto esperava, o foco fica onde ele escolheu.
+        """
+        if self._focus_return is None or self.catalog is None or self.catalog.busy:
+            return
+        if QApplication.activeModalWidget() is not None:
+            return
+        origin, fallback = self._focus_return
+        try:
+            current = QApplication.focusWidget()
+            if current is origin or current not in (fallback, None):
+                self._focus_return = None
+            elif origin.isVisible() and origin.isEnabled():
+                self._focus_return = None
+                origin.setFocus(Qt.FocusReason.OtherFocusReason)
+        except RuntimeError:
+            # O controle de origem foi destruído durante a tarefa.
+            self._focus_return = None
+
+    def scan_comparison_bases(self):
+        return comparison_bases(
+            (self.overview or {}).get("inventarios", []), self.context.inventory
+        )
 
     def _busy_changed(self, busy):
         self.progress.setVisible(busy)
@@ -329,12 +384,16 @@ class MainWindow(QMainWindow):
             self.status(f"{description}: concluído.")
             if on_result is not None:
                 on_result(result)
+            self._return_focus()
 
         def failed(message):
             self.status(f"{description}: não concluído.")
             self.show_error(message)
             self.refresh()
+            self._return_focus()
 
+        origin = QApplication.focusWidget()
+        self._focus_return = None
         self.status(f"{description}…")
         self.catalog.run(
             fn,
@@ -344,6 +403,8 @@ class MainWindow(QMainWindow):
             on_progress=on_progress,
             **kwargs,
         )
+        if origin is not None:
+            self._focus_return = (origin, QApplication.focusWidget())
         return True
 
     def _after(self, key, field):
@@ -379,6 +440,53 @@ class MainWindow(QMainWindow):
 
     def resume_scan(self):
         self._start_scan("Retomando a varredura", jobs.resume)
+
+    def compare_inventory(self):
+        recent = self.context.inventory
+        choices = [
+            (
+                (
+                    f"{row['id']} · {text.label(row['status'])} · "
+                    f"{text.local_time(row['finished_at'])}"
+                ),
+                row["id"],
+            )
+            for row in self.scan_comparison_bases()
+        ]
+        if not choices:
+            return
+        base = self.dialogs.choose_comparison_base(choices)
+        if base is not None:
+            self.run_task(
+                "Comparação de varreduras",
+                compare_scans,
+                base,
+                recent,
+                on_result=self._show_scan_comparison,
+            )
+
+    def _show_scan_comparison(self, report):
+        lines = [
+            (
+                f"Varredura base {report['varredura_base_id']} "
+                f"({text.label(report['estado_base'])})"
+            ),
+            (
+                f"Varredura recente {report['varredura_recente_id']} "
+                f"({text.label(report['estado_recente'])})"
+            ),
+            "",
+        ]
+        lines.extend(
+            f"{label}: {text.integer(report['itens'][key])}"
+            for key, label in COMPARISON_LABELS.items()
+        )
+        lines.append("")
+        lines.append(
+            "Uma ausência só é confirmada quando a pasta pai foi lida por completo. "
+            "A comparação usa os metadados registrados."
+        )
+        self.dialogs.info("Comparação de varreduras", "\n".join(lines))
 
     def _start_scan(self, description, fn, *args):
         started = self.run_task(

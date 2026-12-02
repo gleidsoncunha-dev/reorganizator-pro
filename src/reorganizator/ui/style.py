@@ -54,6 +54,8 @@ QTabBar::tab {
 }
 QTabBar::tab:selected { background: #ffffff; font-weight: 600; border-color: #111111; }
 QTabWidget::pane { border: 1px solid #c4c4c4; top: -1px; }
+QScrollArea#pageScroll { border: 2px solid transparent; }
+QScrollArea#pageScroll:focus { border-color: #000000; }
 QStatusBar { background: #f2f2f2; border-top: 1px solid #c4c4c4; }
 QProgressBar { border: 1px solid #8a8a8a; border-radius: 4px; background: #ffffff; }
 QProgressBar::chunk { background: #4a4a4a; }

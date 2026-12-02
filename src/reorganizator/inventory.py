@@ -15,6 +15,8 @@ from .windows import (
     directory_entries,
     directory_handle,
     directory_identity,
+    drive_fs_label,
+    drive_fs_volume,
     file_fingerprint,
     local_ntfs,
     local_path,
@@ -95,10 +97,25 @@ def protection_reason(name, *, directory):
     return None
 
 
-def _start(db, kind, source, root_identity=None):
+def _start(
+    db, kind, source, root_identity=None, volume_profile="padrao", root_volume=None
+):
     return db.execute(
-        "INSERT INTO scan_runs (source, kind, status, policy_version, root_identity) VALUES (?, ?, ?, ?, ?)",
-        (str(source), kind, "em_andamento", POLICY_VERSION, root_identity),
+        """
+        INSERT INTO scan_runs
+            (source, kind, status, policy_version, root_identity, volume_profile,
+             root_volume)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            str(source),
+            kind,
+            "em_andamento",
+            POLICY_VERSION,
+            root_identity,
+            volume_profile,
+            root_volume,
+        ),
     ).lastrowid
 
 
@@ -256,9 +273,15 @@ def check_scan_placement(root, catalog_directory):
         return root, directory_identity(info)
 
 
-def start_scan(db, root):
+def start_scan(db, root, *, volume_profile="padrao"):
+    """Inicia uma varredura. O perfil do Drive é reservado ao laboratório."""
     catalog = Path(db.execute("PRAGMA database_list").fetchone()[2]).parent
     root, identity = check_scan_placement(root, catalog)
+    if volume_profile not in ("padrao", "laboratorio_drive") or (
+        volume_profile == "laboratorio_drive" and not drive_fs_volume(root)
+    ):
+        raise ValueError("O perfil de volume não corresponde à origem.")
+    root_volume = drive_fs_label(root)
     with transaction(db):
         active = db.execute(
             "SELECT id FROM scan_runs WHERE status = 'em_andamento'"
@@ -267,7 +290,7 @@ def start_scan(db, root):
             raise ValueError(
                 f"Já existe uma varredura em andamento (ID {active['id']}). Use retomar."
             )
-        run_id = _start(db, "varredura", root, identity)
+        run_id = _start(db, "varredura", root, identity, volume_profile, root_volume)
         db.execute(
             "INSERT INTO scan_queue (run_id, path, identity) VALUES (?, '', ?)",
             (run_id, identity),
@@ -296,7 +319,11 @@ def _enumerate(db, run, relative_path, expected_identity, should_stop=None):
     errors = Counter()
     children = 0
     root = local_path(run["source"])
-    fixed_ntfs = local_ntfs(root)
+    # No Drive virtual, só o laboratório grava impressão digital: ele mesmo criou
+    # os arquivos fictícios e os mantém disponíveis localmente.
+    fingerprints = local_ntfs(root) or (
+        run["volume_profile"] == "laboratorio_drive" and drive_fs_volume(root)
+    )
     with directory_entries(
         root / relative_path, root, run["root_identity"], expected_identity
     ) as entries:
@@ -335,7 +362,7 @@ def _enumerate(db, run, relative_path, expected_identity, should_stop=None):
             )
             fingerprint = None
             if (
-                fixed_ntfs
+                fingerprints
                 and kind == "arquivo"
                 and not attributes & NONLOCAL_ATTRIBUTES
             ):
@@ -381,6 +408,10 @@ def _enumerate(db, run, relative_path, expected_identity, should_stop=None):
             "UPDATE items SET empty = ? WHERE run_id = ? AND path = ?",
             (int(children == 0), run_id, relative_path),
         )
+    db.execute(
+        "INSERT INTO scan_listings (run_id, path) VALUES (?, ?)",
+        (run_id, relative_path),
+    )
     _record_counts(db, run_id, "exclusoes", excluded)
     _record_counts(db, run_id, "erros", errors)
 

@@ -478,3 +478,54 @@ def test_catalog_rejects_a_database_with_unrecognized_application_id(tmp_path):
         db.execute("PRAGMA application_id = 123")
     with pytest.raises(ValueError, match="incompatível"), open_catalog(directory):
         pytest.fail("abriu catálogo de outro aplicativo")
+
+
+def test_scan_does_not_open_online_only_files_or_provider_references(
+    tmp_path, monkeypatch
+):
+    source = tmp_path / "origem"
+    source.mkdir()
+    entries = {
+        "local.pdf": ("arquivo", "disponivel_local"),
+        "remoto.pdf": ("arquivo", "indisponivel"),
+        "sob-demanda.pdf": ("arquivo", "indisponivel"),
+        "incompleto.pdf": ("arquivo", "desconhecida"),
+        "documento.gdoc": ("referencia_nativa", "desconhecida"),
+        "planilha.gsheet": ("referencia_nativa", "desconhecida"),
+        "atalho.gshortcut": ("atalho", "desconhecida"),
+        "atalho.lnk": ("atalho", "desconhecida"),
+    }
+    for name in entries:
+        (source / name).write_bytes(b"conteudo ficticio")
+
+    # Simula apenas os atributos retornados pelo provedor na enumeração.
+    attributes = {
+        "remoto.pdf": 0x1000,  # FILE_ATTRIBUTE_OFFLINE
+        "sob-demanda.pdf": 0x00400000,  # FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+        "incompleto.pdf": 0x00010000,  # FILE_ATTRIBUTE_VIRTUAL
+    }
+    directory_entries, path_handle = inventory.directory_entries, inventory.path_handle
+
+    @contextmanager
+    def provider_listing(*args):
+        with directory_entries(*args) as rows:
+            yield ((row[0] | attributes.get(row[8], 0), *row[1:]) for row in rows)
+
+    def protect_remote_items(path, *args, **kwargs):
+        if path.parent == source and path.name != "local.pdf":
+            pytest.fail("A varredura abriu diretamente um item especial ou remoto.")
+        return path_handle(path, *args, **kwargs)
+
+    monkeypatch.setattr(inventory, "directory_entries", provider_listing)
+    monkeypatch.setattr(inventory, "path_handle", protect_remote_items)
+    with open_catalog(tmp_path / "catalogo") as db:
+        run_id = start_scan(db, source)
+        resume_scan(db, run_id)
+        assert inventory_report(db, run_id)["estado"] == "completo"
+        rows = db.execute(
+            "SELECT name, kind, availability, fingerprint FROM items WHERE run_id = ?",
+            (run_id,),
+        ).fetchall()
+
+    assert {row["name"]: (row["kind"], row["availability"]) for row in rows} == entries
+    assert [row["name"] for row in rows if row["fingerprint"]] == ["local.pdf"]

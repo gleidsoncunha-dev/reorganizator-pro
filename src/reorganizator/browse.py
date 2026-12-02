@@ -42,6 +42,7 @@ def catalog_overview(db):
             for row in db.execute(
                 """
                 SELECT id, source, kind, status, started_at, finished_at,
+                       root_identity, root_volume, policy_version,
                        (SELECT count(*) FROM scan_queue WHERE run_id = scan_runs.id)
                            AS pending
                 FROM scan_runs ORDER BY id DESC
@@ -494,6 +495,20 @@ def operation_history(db, plan_id, operation_id):
         }
         for row in rows
     ]
+
+
+def operation_activity(db, plan_id, operation_id):
+    reviews = operation_history(db, plan_id, operation_id)
+    migrations = db.execute(
+        """
+        SELECT action, state, operator, error_code, coalesce(checked_at, started_at) AS time
+        FROM migration_journal
+        WHERE plan_id = ? AND operation_id = ?
+        ORDER BY seq DESC LIMIT 50
+        """,
+        (plan_id, operation_id),
+    )
+    return {"revisoes": reviews, "migracao": [dict(row) for row in migrations]}
 
 
 def describe_revision(revision, baseline=None):
