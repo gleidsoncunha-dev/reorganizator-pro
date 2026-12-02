@@ -272,5 +272,11 @@ interface. O próximo item é homologar a movimentação em um Drive de teste.
   impressão digital na varredura comum e não chegam a um plano executável.
 - **Validação.** Versão `0.1.0.dev14`, esquema 9. 98 testes aprovados com
   token administrativo filtrado. Ruff aprovou lint e formatação.
-- **Pendências antes da Etapa 8.** Integrar à `main` a cadeia de PRs das
-  etapas 4 a 7.
+- **Integração.** Os PRs #10, #7, #6 e #5 foram juntados em cadeia, e a
+  `main` recebeu as etapas 4 a 7 em `0.1.0.dev14`. Os PRs #3 e #4 foram
+  encerrados como juntados, porque os commits já estavam na `main`. A árvore
+  da `main` é idêntica à validada nos 98 testes. O repositório segue sem CI
+  ou deploy. A publicação é a própria `main` no GitHub.
+- **Próximo passo.** Etapa 8: executável Windows x64, instalador, manual e
+  validação em máquina limpa (DIST-01), além da conferência de componentes e
+  licenças.
