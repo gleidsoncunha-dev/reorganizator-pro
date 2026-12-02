@@ -259,6 +259,40 @@ def _idle(qtbot, window, timeout=30000):
     qtbot.waitUntil(lambda: window.overview is not None, timeout=timeout)
 
 
+def test_dashboard_compares_two_scans_of_the_selected_source(qtbot, tmp_path):
+    class ComparisonDialogs(StubDialogs):
+        def choose_comparison_base(self, choices):
+            self.choices = choices
+            return choices[0][1]
+
+    root = tmp_path / "origem"
+    other_root = tmp_path / "outra-origem"
+    root.mkdir()
+    other_root.mkdir()
+    (root / "antigo.txt").write_bytes(b"antigo")
+    with open_catalog(tmp_path / "catalogo") as db:
+        base = start_scan(db, root)
+        resume_scan(db, base)
+        unrelated = start_scan(db, other_root)
+        resume_scan(db, unrelated)
+
+    (root / "antigo.txt").unlink()
+    (root / "novo.txt").write_bytes(b"novo")
+    dialogs = ComparisonDialogs(directory=root)
+    window = _window(qtbot, tmp_path, dialogs)
+    button = window.dashboard.compare_button
+    assert not button.isEnabled()
+    window.scan()
+    _idle(qtbot, window)
+    qtbot.waitUntil(button.isEnabled, timeout=10000)
+    button.click()
+    qtbot.waitUntil(lambda: bool(dialogs.infos), timeout=10000)
+    assert [run_id for _, run_id in dialogs.choices] == [base]
+    assert "Novos caminhos confirmados: 1" in dialogs.infos[-1]
+    assert "Ausências confirmadas: 1" in dialogs.infos[-1]
+    assert not dialogs.errors
+
+
 def test_interface_runs_the_complete_flow_until_export(qtbot, tmp_path):
     source = tmp_path / "origem"
     source.mkdir()
@@ -391,3 +425,132 @@ def test_reads_answer_during_scan_and_pause_is_prompt(qtbot, tmp_path, monkeypat
     qtbot.waitUntil(lambda: window.dashboard.resume_button.isEnabled(), timeout=5000)
     report = window.dashboard.data["inventario"]
     assert report["estado"] == "em_andamento"
+
+
+def _gated_task(gate):
+    def task(_db):
+        if not gate.wait(10):
+            raise TimeoutError("A tarefa de teste não foi liberada.")
+        return "ok"
+
+    return task
+
+
+@pytest.mark.parametrize("user_moves_focus", (False, True))
+def test_focus_returns_to_the_action_after_its_task(qtbot, tmp_path, user_moves_focus):
+    import threading
+
+    _prepared(tmp_path)
+    window = _window(qtbot, tmp_path, StubDialogs())
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow, timeout=5000)
+    origin = window.dashboard.import_button
+    origin.setFocus()
+    qtbot.waitUntil(origin.hasFocus, timeout=1000)
+
+    gate = threading.Event()
+    results = []
+    assert window.run_task(
+        "Tarefa de teste", _gated_task(gate), on_result=results.append
+    )
+    # A ação fica desativada durante a tarefa e o Qt leva o foco adiante.
+    assert not origin.isEnabled()
+    assert not origin.hasFocus()
+    moved_to = None
+    if user_moves_focus:
+        moved_to = next(
+            widget
+            for widget in (window.tabs.tabBar(), window.inventory_combo)
+            if not widget.hasFocus()
+        )
+        moved_to.setFocus()
+        qtbot.waitUntil(moved_to.hasFocus, timeout=1000)
+    gate.set()
+    _idle(qtbot, window)
+    qtbot.waitUntil(lambda: results == ["ok"], timeout=5000)
+
+    if user_moves_focus:
+        assert moved_to.hasFocus()
+    else:
+        qtbot.waitUntil(origin.hasFocus, timeout=2000)
+    assert window._focus_return is None
+
+
+def test_keyboard_reaches_all_pages_and_focuses_the_context_selectors(qtbot, tmp_path):
+    from PySide6.QtCore import Qt
+
+    _prepared(tmp_path)
+    window = _window(qtbot, tmp_path, StubDialogs())
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow, timeout=5000)
+
+    from PySide6.QtWidgets import QAbstractScrollArea
+
+    named = [
+        area
+        for area in window.findChildren(QAbstractScrollArea)
+        if area.accessibleName()
+    ]
+    assert len(named) >= 5
+    assert all(
+        area.viewport().accessibleName() == area.accessibleName() for area in named
+    )
+
+    selectors = (
+        (Qt.Key.Key_I, window.inventory_combo, "Inventário"),
+        (Qt.Key.Key_L, window.classification_combo, "Classificação"),
+        (Qt.Key.Key_P, window.plan_combo, "Plano"),
+    )
+    for index in (1, 2, 3, 4, 0):
+        key = Qt.Key(int(Qt.Key.Key_1) + index)
+        qtbot.keyClick(window, key, modifier=Qt.KeyboardModifier.ControlModifier)
+        qtbot.waitUntil(
+            lambda index=index: window.tabs.currentIndex() == index, timeout=3000
+        )
+        area = window.tabs.currentWidget()
+        name = f"Conteúdo de {window.tabs.tabText(index)}"
+        assert area.accessibleName() == name
+        assert area.viewport().accessibleName() == name
+        for key, selector, label in selectors:
+            assert selector.isEnabled()
+            window.tabs.tabBar().setFocus()
+            qtbot.keyClick(window, key, modifier=Qt.KeyboardModifier.AltModifier)
+            qtbot.waitUntil(selector.hasFocus, timeout=1000)
+            assert selector.accessibleName() == label
+            assert selector.toolTip() == selector.currentText()
+
+    window.plan_combo.setCurrentIndex(0)
+    assert window.plan_combo.toolTip() == window.plan_combo.currentText()
+
+
+def test_window_fits_high_dpi_workspace_and_scrolls_dashboard_by_keyboard(
+    qtbot, tmp_path
+):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QScrollArea
+
+    window = _window(qtbot, tmp_path, StubDialogs())
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow, timeout=5000)
+    # Área lógica aproximada de uma tela Full HD a 200%, após a moldura.
+    window.resize(940, 490)
+    assert (window.width(), window.height()) == (940, 490)
+
+    for index in range(window.tabs.count()):
+        window.tabs.setCurrentIndex(index)
+        area = window.tabs.currentWidget()
+        assert isinstance(area, QScrollArea) and area.widget() is not None
+
+    window.tabs.setCurrentIndex(0)
+    area = window.tabs.currentWidget()
+    bar = area.verticalScrollBar()
+    qtbot.waitUntil(lambda: bar.maximum() > 0, timeout=2000)
+    window.tabs.tabBar().setFocus()
+    normal = area.grab().toImage()
+    area.setFocus()
+    assert area.hasFocus() and area.grab().toImage() != normal
+    qtbot.keyClick(area, Qt.Key.Key_PageDown)
+    qtbot.waitUntil(lambda: bar.value() > 0, timeout=2000)

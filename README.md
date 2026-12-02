@@ -28,6 +28,47 @@ Por padrão, o catálogo fica em `%LOCALAPPDATA%\ReorganizatorPro`. A opção `-
 
 O relatório usa `completo` quando a fila termina sem erros dentro da política de exclusões, `parcial` quando houve falhas e `em_andamento` quando ainda há trabalho na fila. Pastas excluídas durante a varredura contam como uma exclusão cada. Os descendentes ficam fora da leitura. No mapa, os ramos excluídos também contabilizam descendentes que constam no TXT. A saída contém tipos, contagens e motivos genéricos. Tamanho e número de pastas vazias aparecem como indefinidos no modo mapa.
 
+## Comparar varreduras
+
+Faça duas varreduras da mesma pasta no mesmo catálogo. Use os IDs das duas
+rodadas, com a mais antiga primeiro.
+
+```powershell
+& $reorganizatorPython -m reorganizator comparar 1 2
+& $reorganizatorPython -m reorganizator --formato csv comparar 1 2
+```
+
+Na interface, selecione a rodada mais recente em **Inventário**. No
+**Painel**, use **Comparar varreduras** para escolher a rodada anterior. O
+resumo informa o estado de cada rodada e os totais. A comparação consulta
+somente o catálogo, por caminho relativo exato, e usa os metadados
+registrados. Quando as duas rodadas registram a impressão digital de
+metadados NTFS de um arquivo, ela entra na comparação. Uma troca de nome
+pode aparecer como um caminho novo e uma ausência. A igualdade do conteúdo
+exige verificação por hash.
+
+Um caminho novo ou ausente só é confirmado quando há registro de leitura
+completa da pasta pai na rodada em que o item não apareceu. Se a pasta pai
+falhou, foi excluída ou deixou de existir, a situação dos filhos fica
+indeterminada. Rodadas de versões anteriores preservam seus itens. O
+registro da leitura completa começa na `0.1.0.dev11`. Para estabelecer
+uma base com cobertura, faça uma nova varredura. A comparação aceita duas
+varreduras encerradas, inclusive quando uma delas tem estado parcial.
+
+As duas rodadas precisam ter a mesma origem e a mesma política. Em NTFS,
+também precisam da mesma identidade da pasta raiz, então uma pasta
+recriada no mesmo caminho conta como outra origem. No Google Drive para
+computador, o cliente troca o índice das pastas a cada reinício. Ali, a
+partir da `0.1.0.dev14`, a varredura grava a conta pelo rótulo do volume,
+e a comparação exige a mesma conta e o mesmo caminho. Varreduras do Drive
+feitas antes dessa versão só se comparam com rodadas da mesma sessão do
+cliente.
+
+Uma varredura interrompida só é retomada com a mesma identidade de pasta.
+Se o cliente do Drive reiniciar no meio dela, as pastas que faltavam ficam
+como `caminho_alterado_ou_inseguro` e a rodada termina parcial. Nesse caso,
+faça uma varredura nova.
+
 ## Classificar e consultar propostas
 
 Para classificar o inventário de ID 1, use o comando abaixo. Ele retorna um `classificacao_id` e o identificador da revisão de regras. Consultas de propostas e duplicidades recebem o ID da classificação.
@@ -186,8 +227,39 @@ ter resultados diferentes por arquivo. A saída JSON informa cada estado e a
 CLI retorna código 1 quando uma tentativa não foi concluída.
 
 A etapa valida a renomeação local sem substituição e registra a integridade por
-identidade e SHA-256. A homologação do Google Drive e a liberação de migração
-real continuam condicionadas ao teste no provedor, a backup independente e à
-autorização expressa. [Microsoft — renomeação com handle de diretório](https://learn.microsoft.com/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information)
+identidade e SHA-256.
+
+### Laboratório no Google Drive para computador
+
+`preparar --drive "<pasta autorizada>"` cria a subpasta
+`ReorganizatorLab-<id>`, com `origem` e `destino`, dentro de uma pasta
+fictícia autorizada da unidade virtual. O catálogo, a trava e o cadastro
+continuam em `%LOCALAPPDATA%`, em NTFS. O comando recusa pastas fora do
+volume do Drive. Esse volume é reconhecido como FAT32 com armazenamento
+remoto e sem vínculos físicos.
+
+O Drive informa zero vínculos por arquivo. Esse valor só é aceito quando o
+volume do próprio handle não oferece vínculos físicos. Fora dele continua
+valendo exatamente um vínculo. A varredura padrão no Drive não grava impressão
+digital. Só a varredura do laboratório grava, porque ele mesmo criou os
+arquivos.
+
+O journal mostra `sincronizacao` como `pendente` até o operador conferir o site
+do Drive. Depois da conferência, registre o resultado até um ponto do journal.
+
+```powershell
+$lab = reorganizator laboratorio-migracao preparar --drive "H:\Meu Drive\Pasta de teste" | ConvertFrom-Json
+# aprovar, executar e reverter como acima; depois de conferir o site:
+reorganizator laboratorio-migracao conferir-sincronizacao $lab.laboratorio --resultado confirmada
+```
+
+`--ate <seq>` limita a conferência às entradas até esse ponto. `divergente`
+registra o que não apareceu como esperado. A liberação de migração real
+continua condicionada a backup independente e a autorização expressa. [Microsoft — renomeação com handle de diretório](https://learn.microsoft.com/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information)
 
 O [roadmap](ROADMAP.md) registra a validação e os próximos marcos, incluindo a homologação no provedor, a homologação visual da interface e o instalador Windows.
+
+## Etapa 7 — testes e homologação
+
+A [matriz de homologação](HOMOLOGACAO.md) apresenta os cenários, os comandos
+para repetir a medição em NTFS e o roteiro para validar o Google Drive virtual.

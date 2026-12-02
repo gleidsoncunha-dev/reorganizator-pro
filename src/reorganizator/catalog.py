@@ -23,6 +23,9 @@ _MIGRATIONS = (
     "004_interface.sql",
     "005_suggestion_reviews.sql",
     "006_migration_journal.sql",
+    "007_scan_listings.sql",
+    "008_drive_lab.sql",
+    "009_drive_scope.sql",
 )
 
 
