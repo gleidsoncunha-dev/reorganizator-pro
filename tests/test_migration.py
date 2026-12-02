@@ -371,3 +371,137 @@ def test_prepare_rejects_a_file_replaced_before_inventory(tmp_path, monkeypatch)
     workspace = next(tmp_path.glob("ReorganizatorLab-*"))
     with pytest.raises(ValueError, match="identidade do laboratório"):
         migration.journal(workspace.name.removeprefix("ReorganizatorLab-"))
+
+
+@pytest.fixture
+def drive_lab(tmp_path, monkeypatch):
+    # A suíte simula o volume do Drive numa pasta NTFS temporária.
+    from reorganizator import inventory
+
+    local = tmp_path / "local"
+    drive = tmp_path / "drive"
+    local.mkdir()
+    drive.mkdir()
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    is_drive = lambda path: path.is_relative_to(drive)
+    monkeypatch.setattr(migration_lab, "drive_fs_volume", is_drive)
+    monkeypatch.setattr(inventory, "drive_fs_volume", is_drive)
+    return migration_lab.prepare_lab(drive), drive, local
+
+
+def test_drive_profile_keeps_catalog_local_and_tracks_sync(drive_lab):
+    lab, drive, local = drive_lab
+    area = drive / f"ReorganizatorLab-{lab['laboratorio']}"
+    assert lab["perfil"] == "google_drive" and lab["area"] == str(area)
+    assert Path(lab["catalogo"]).is_relative_to(local)
+    assert sorted(path.name for path in area.iterdir()) == ["destino", "origem"]
+    with pytest.raises(ValueError, match="journal"):
+        migration.confirm_sync(lab["laboratorio"], result="confirmada", operator="op")
+
+    _approve(lab)
+    ids = [item["operacao"] for item in lab["itens"]]
+    item = lab["itens"][0]
+    source = area / "origem" / item["origem"]
+    destination = area / "destino" / item["destino"]
+    original = source.read_bytes()
+    assert all(item["estado"] == "confirmada" for item in _execute(lab, ids)["itens"])
+    assert not source.exists() and destination.read_bytes() == original
+    report = migration.journal(lab["laboratorio"])
+    assert report["perfil"] == "google_drive"
+    assert {row["sincronizacao"] for row in report["itens"]} == {"pendente"}
+
+    checked = migration.confirm_sync(
+        lab["laboratorio"], result="confirmada", through=2, operator="op"
+    )
+    assert checked["ate"] == 2
+    assert [row["sincronizacao"] for row in _journal(lab)] == [
+        "confirmada",
+        "confirmada",
+        "pendente",
+    ]
+    moves = [row["id"] for row in _journal(lab)]
+    preview = migration.reverse(lab["laboratorio"], moves)
+    migration.reverse(lab["laboratorio"], moves, confirm=preview["confirmacao"])
+    assert source.read_bytes() == original and not destination.exists()
+    assert [row["sincronizacao"] for row in _journal(lab)][3:] == ["pendente"] * 3
+
+    migration.confirm_sync(lab["laboratorio"], result="divergente", operator="op")
+    assert {row["sincronizacao"] for row in _journal(lab)} == {"divergente"}
+    migration.confirm_sync(lab["laboratorio"], result="confirmada", operator="op")
+    assert {row["sincronizacao"] for row in _journal(lab)} == {"confirmada"}
+    with pytest.raises(ValueError, match="ponto existente"):
+        migration.confirm_sync(
+            lab["laboratorio"], result="confirmada", through=99, operator="op"
+        )
+
+
+def test_drive_profile_requires_the_drive_volume(tmp_path, monkeypatch, drive_lab):
+    lab, _, _ = drive_lab
+    outside = tmp_path / "fora"
+    outside.mkdir()
+    with pytest.raises(ValueError, match="Google Drive"):
+        migration_lab.prepare_lab(outside)
+    assert not list(outside.iterdir())
+
+    monkeypatch.setattr(migration_lab, "drive_fs_volume", lambda path: False)
+    with pytest.raises(ValueError, match="Drive não confere"):
+        migration.journal(lab["laboratorio"])
+
+
+def test_drive_area_replaced_by_another_folder_is_refused(drive_lab):
+    lab, drive, _ = drive_lab
+    area = Path(lab["area"])
+    area.rename(drive / "antiga")
+    area.mkdir()
+    with pytest.raises(ValueError, match="Drive não confere"):
+        migration.journal(lab["laboratorio"])
+
+
+def test_sync_check_only_applies_to_drive_labs(lab):
+    _approve(lab)
+    _execute(lab, [lab["itens"][0]["operacao"]])
+    assert _journal(lab)[0]["sincronizacao"] == "nao_se_aplica"
+    with pytest.raises(ValueError, match="só se aplica"):
+        migration.confirm_sync(lab["laboratorio"], result="confirmada", operator="op")
+
+
+def test_drive_scan_profile_is_refused_outside_the_drive(tmp_path):
+    from reorganizator.inventory import start_scan
+
+    source = tmp_path / "origem"
+    source.mkdir()
+    with open_catalog(tmp_path / "catalogo") as db:
+        with pytest.raises(ValueError, match="perfil de volume"):
+            start_scan(db, source, volume_profile="laboratorio_drive")
+        with pytest.raises(ValueError, match="perfil de volume"):
+            start_scan(db, source, volume_profile="outro")
+
+
+def test_zero_links_are_accepted_only_on_the_drive_volume(tmp_path, monkeypatch):
+    import win32file
+
+    from reorganizator import windows
+
+    file = tmp_path / "ficticio.txt"
+    file.write_bytes(b"conteudo")
+    with windows.path_handle(file, no_recall=True) as (handle, info):
+        assert not windows.drive_fs_handle(handle)
+        unlinked = (*info[:7], 0, *info[8:])
+        with pytest.raises(windows.UnsafePathError):
+            windows.file_fingerprint(handle, unlinked)
+        monkeypatch.setattr(windows, "drive_fs_handle", lambda handle: True)
+        assert windows.file_fingerprint(handle, unlinked) == windows.file_fingerprint(
+            handle, win32file.GetFileInformationByHandle(handle)
+        )
+        linked_twice = (*info[:7], 2, *info[8:])
+        with pytest.raises(windows.UnsafePathError):
+            windows.file_fingerprint(handle, linked_twice)
+
+
+def test_drive_fs_requires_fat32_remote_storage_without_hard_links():
+    from reorganizator.windows import _drive_fs
+
+    assert _drive_fs("FAT32", 0x106)
+    assert not _drive_fs("FAT32", 0x006)
+    assert not _drive_fs("NTFS", 0x106)
+    assert not _drive_fs("FAT32", 0x106 | 0x00400000)

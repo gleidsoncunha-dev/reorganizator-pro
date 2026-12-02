@@ -1,4 +1,4 @@
-"""Execução, recuperação e reversão de planos no laboratório local."""
+"""Execução, recuperação e reversão de planos no laboratório."""
 
 import json
 from contextlib import contextmanager
@@ -14,7 +14,7 @@ from ..classification.review import review_mark
 from ..inventory import POLICY_VERSION
 from ..windows import UnsafePathError, directory_handle, directory_identity, path_handle
 from . import simulation
-from .migration_lab import lab_file, open_lab
+from .migration_lab import lab_area, lab_file, open_lab
 from .migration_windows import (
     RenameError,
     evidence,
@@ -30,12 +30,13 @@ _UNRESOLVED = ("pendente", "intervencao")
 
 def _approved(db, workspace, lab, plan_id, operation_id, exclude=""):
     plan = simulation._plan(db, plan_id)
+    area = lab_area(workspace, lab)
     if (
         plan_id != lab["plan_id"]
         or plan["verification"] != "disco"
         or plan["policy_version"] != POLICY_VERSION
-        or plan["source_root"] != str(workspace / "origem")
-        or plan["destination_root"] != str(workspace / "destino")
+        or plan["source_root"] != str(area / "origem")
+        or plan["destination_root"] != str(area / "destino")
         or plan["root_identity"] != lab["source_identity"]
         or plan["review_mark"] != review_mark(db, plan["classification_id"])
     ):
@@ -97,18 +98,19 @@ def _parents(workspace, lab, action, source_rel, destination_rel, *, rename=Fals
     roots = (lab["source_identity"], lab["destination_identity"])
     if action == "reverter":
         roots = roots[::-1]
-    source = lab_file(workspace, areas[0], source_rel)
-    destination = lab_file(workspace, areas[1], destination_rel)
+    area = lab_area(workspace, lab)
+    source = lab_file(area, areas[0], source_rel)
+    destination = lab_file(area, areas[1], destination_rel)
     with (
         directory_handle(
             source.parent,
-            expected_root=(workspace / areas[0], roots[0]),
+            expected_root=(area / areas[0], roots[0]),
             require_local=True,
         ) as (_, source_info),
         directory_handle(
             destination.parent,
             (ntsecuritycon.FILE_ADD_FILE | win32con.SYNCHRONIZE) if rename else 0,
-            expected_root=(workspace / areas[1], roots[1]),
+            expected_root=(area / areas[1], roots[1]),
             require_local=True,
             share_final_write=rename,
         ) as (destination_handle, destination_info),
@@ -401,24 +403,75 @@ def recover(lab_id):
         return {"laboratorio": lab_id, "itens": results}
 
 
+_SYNC_RESULTS = ("confirmada", "divergente")
+
+
+def _sync_column(lab):
+    # A confirmação no disco e a situação na nuvem são evidências distintas.
+    # No Drive, só o operador atesta o que o site mostra depois das ações.
+    if lab["volume_profile"] == "ntfs_local":
+        return "'nao_se_aplica'"
+    return """coalesce((
+        SELECT c.result FROM migration_sync_checks AS c
+        WHERE c.through_seq >= j.seq ORDER BY c.id DESC LIMIT 1
+    ), 'pendente')"""
+
+
+def confirm_sync(lab_id, *, result, through=None, operator):
+    """Registra o que o operador conferiu no site do Drive até um ponto do journal."""
+    if result not in _SYNC_RESULTS:
+        raise ValueError("Informe confirmada ou divergente.")
+    if not operator or not operator.strip():
+        raise ValueError("Informe o operador que conferiu o site.")
+    with open_lab(lab_id) as (_, lab, db), transaction(db):
+        if lab["volume_profile"] != "google_drive":
+            raise ValueError("A sincronização só se aplica ao laboratório no Drive.")
+        last = db.execute("SELECT max(seq) AS seq FROM migration_journal").fetchone()[
+            "seq"
+        ]
+        through = last if through is None else through
+        if last is None or not 1 <= through <= last:
+            raise ValueError("Informe um ponto existente do journal.")
+        open_entries = db.execute(
+            "SELECT 1 FROM migration_journal WHERE seq <= ? AND state IN (?, ?)",
+            (through, *_UNRESOLVED),
+        ).fetchone()
+        if open_entries:
+            raise ValueError("Resolva as tentativas pendentes antes de conferir.")
+        check = db.execute(
+            """
+            INSERT INTO migration_sync_checks (lab_id, through_seq, result, operator)
+            VALUES (?, ?, ?, ?)
+            """,
+            (lab_id, through, result, operator.strip()),
+        ).lastrowid
+        return {
+            "laboratorio": lab_id,
+            "conferencia": check,
+            "ate": through,
+            "sincronizacao": result,
+        }
+
+
 def journal(lab_id, *, after=0):
     if after < 0:
         raise ValueError("O cursor do journal deve ser positivo ou zero.")
-    with open_lab(lab_id) as (_, _, db):
+    with open_lab(lab_id) as (_, lab, db):
         rows = db.execute(
-            """
+            f"""
             SELECT seq, id, plan_id AS plano, operation_id AS operacao,
                    approval_id AS aprovacao, action AS acao, reverses AS reverte,
                    source AS origem, destination AS destino, digest AS sha256,
                    state AS estado, operator AS operador, started_at AS iniciado_em_utc,
                    checked_at AS conferido_em_utc, error_code AS codigo,
-                   'nao_se_aplica' AS sincronizacao
-            FROM migration_journal WHERE seq > ? ORDER BY seq LIMIT 51
+                   {_sync_column(lab)} AS sincronizacao
+            FROM migration_journal AS j WHERE seq > ? ORDER BY seq LIMIT 51
             """,
             (after,),
         ).fetchall()
         return {
             "laboratorio": lab_id,
+            "perfil": lab["volume_profile"],
             "itens": [dict(row) for row in rows[:50]],
             "proximo_cursor": rows[49]["seq"] if len(rows) > 50 else None,
         }

@@ -213,9 +213,35 @@ ter resultados diferentes por arquivo. A saída JSON informa cada estado e a
 CLI retorna código 1 quando uma tentativa não foi concluída.
 
 A etapa valida a renomeação local sem substituição e registra a integridade por
-identidade e SHA-256. A homologação do Google Drive e a liberação de migração
-real continuam condicionadas ao teste no provedor, a backup independente e à
-autorização expressa. [Microsoft — renomeação com handle de diretório](https://learn.microsoft.com/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information)
+identidade e SHA-256.
+
+### Laboratório no Google Drive para computador
+
+`preparar --drive "<pasta autorizada>"` cria a subpasta
+`ReorganizatorLab-<id>`, com `origem` e `destino`, dentro de uma pasta
+fictícia autorizada da unidade virtual. O catálogo, a trava e o cadastro
+continuam em `%LOCALAPPDATA%`, em NTFS. O comando recusa pastas fora do
+volume do Drive. Esse volume é reconhecido como FAT32 com armazenamento
+remoto e sem vínculos físicos.
+
+O Drive informa zero vínculos por arquivo. Esse valor só é aceito quando o
+volume do próprio handle não oferece vínculos físicos. Fora dele continua
+valendo exatamente um vínculo. A varredura padrão no Drive não grava impressão
+digital. Só a varredura do laboratório grava, porque ele mesmo criou os
+arquivos.
+
+O journal mostra `sincronizacao` como `pendente` até o operador conferir o site
+do Drive. Depois da conferência, registre o resultado até um ponto do journal.
+
+```powershell
+$lab = reorganizator laboratorio-migracao preparar --drive "H:\Meu Drive\Pasta de teste" | ConvertFrom-Json
+# aprovar, executar e reverter como acima; depois de conferir o site:
+reorganizator laboratorio-migracao conferir-sincronizacao $lab.laboratorio --resultado confirmada
+```
+
+`--ate <seq>` limita a conferência às entradas até esse ponto. `divergente`
+registra o que não apareceu como esperado. A liberação de migração real
+continua condicionada a backup independente e a autorização expressa. [Microsoft — renomeação com handle de diretório](https://learn.microsoft.com/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information)
 
 O [roadmap](ROADMAP.md) registra a validação e os próximos marcos, incluindo a homologação no provedor, a homologação visual da interface e o instalador Windows.
 

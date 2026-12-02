@@ -145,6 +145,10 @@ def test_older_catalogs_do_not_gain_listing_evidence_and_sources_must_match(tmp_
         resume_scan(db, base)
         # Reconstitui a estrutura anterior à migração, com as observações já gravadas.
         db.execute("DROP TABLE scan_listings")
+        db.execute("DROP TABLE migration_sync_checks")
+        db.execute("ALTER TABLE scan_runs DROP COLUMN volume_profile")
+        for column in ("volume_profile", "area_root", "area_identity"):
+            db.execute(f"ALTER TABLE migration_lab DROP COLUMN {column}")
         db.execute("PRAGMA user_version = 6")
 
     (root / "antigo.txt").unlink()
