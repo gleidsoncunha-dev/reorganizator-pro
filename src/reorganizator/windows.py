@@ -206,6 +206,21 @@ def drive_fs_volume(path):
         return False
 
 
+def drive_fs_label(path):
+    """Rótulo do volume do Drive para computador, que traz a conta, ou ``None``.
+
+    O cliente dá o mesmo número de série a todas as contas e troca o índice dos
+    arquivos a cada reinício. O rótulo é o que distingue uma conta da outra.
+    """
+    if not drive_fs_volume(path):
+        return None
+    try:
+        label = win32api.GetVolumeInformation(path.anchor)[0]
+    except pywintypes.error:
+        return None
+    return f"drivefs:{label}" if label else None
+
+
 def drive_fs_handle(handle):
     flags = DWORD()
     file_system = create_unicode_buffer(32)

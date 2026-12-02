@@ -15,6 +15,7 @@ from .windows import (
     directory_entries,
     directory_handle,
     directory_identity,
+    drive_fs_label,
     drive_fs_volume,
     file_fingerprint,
     local_ntfs,
@@ -96,12 +97,15 @@ def protection_reason(name, *, directory):
     return None
 
 
-def _start(db, kind, source, root_identity=None, volume_profile="padrao"):
+def _start(
+    db, kind, source, root_identity=None, volume_profile="padrao", root_volume=None
+):
     return db.execute(
         """
         INSERT INTO scan_runs
-            (source, kind, status, policy_version, root_identity, volume_profile)
-        VALUES (?, ?, ?, ?, ?, ?)
+            (source, kind, status, policy_version, root_identity, volume_profile,
+             root_volume)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         (
             str(source),
@@ -110,6 +114,7 @@ def _start(db, kind, source, root_identity=None, volume_profile="padrao"):
             POLICY_VERSION,
             root_identity,
             volume_profile,
+            root_volume,
         ),
     ).lastrowid
 
@@ -276,6 +281,7 @@ def start_scan(db, root, *, volume_profile="padrao"):
         volume_profile == "laboratorio_drive" and not drive_fs_volume(root)
     ):
         raise ValueError("O perfil de volume não corresponde à origem.")
+    root_volume = drive_fs_label(root)
     with transaction(db):
         active = db.execute(
             "SELECT id FROM scan_runs WHERE status = 'em_andamento'"
@@ -284,7 +290,7 @@ def start_scan(db, root, *, volume_profile="padrao"):
             raise ValueError(
                 f"Já existe uma varredura em andamento (ID {active['id']}). Use retomar."
             )
-        run_id = _start(db, "varredura", root, identity, volume_profile)
+        run_id = _start(db, "varredura", root, identity, volume_profile, root_volume)
         db.execute(
             "INSERT INTO scan_queue (run_id, path, identity) VALUES (?, '', ?)",
             (run_id, identity),

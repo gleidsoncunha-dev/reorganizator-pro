@@ -11,7 +11,7 @@
 | 4 Simulação | Plano persistente, riscos, dependências, aprovação e exportação. | SIM-01 e EXP-01. Simulação sem alterações na origem e no destino. | Implementada e validada localmente em `0.1.0.dev6`. |
 | 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Comparação de varreduras no Painel aceita pelo operador em `0.1.0.dev11`. Verificação com Narrador em `0.1.0.dev13`, com duas correções de foco e nome. O operador dispensou o aceite ouvindo o Narrador. |
 | 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
-| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. Itens só na nuvem, referências nativas, atalho do Drive e queda da conexão verificados em `0.1.0.dev13`. O atalho do Drive é indistinguível de um arquivo pelo Windows. |
+| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. Itens só na nuvem, referências nativas, atalho do Drive e queda da conexão verificados em `0.1.0.dev13`. O atalho do Drive é indistinguível de um arquivo pelo Windows. Encerramento do cliente no meio da varredura e comparação entre sessões do cliente em `0.1.0.dev14`. Movimentação de itens só na nuvem, nativos e atalhos fica para a liberação da migração, fora da `0.1.0`. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Pendente. |
 
 A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco.
@@ -153,6 +153,8 @@ metadados. Cada nova varredura enumera a origem novamente.
 
 O comando `comparar` e o botão **Comparar varreduras** no Painel trabalham
 com duas rodadas encerradas da mesma origem, identidade de raiz e política.
+No Drive para computador, a partir da `0.1.0.dev14`, a conta substitui a
+identidade de raiz, como registrado na seção seguinte de encerramento do cliente.
 O [roteiro de homologação](HOMOLOGACAO.md#roteiro-de-homologação-externa) inclui
 os valores esperados na comparação e a revisão por teclado.
 
@@ -240,3 +242,35 @@ interface. O próximo item é homologar a movimentação em um Drive de teste.
   Narrador. A verificação pela UI Automation fica como evidência.
 - **Pendências.** Encerramento do cliente no meio da varredura e
   movimentação de itens somente on-line ou nativos. O instalador fica para a Etapa 8.
+
+## Encerramento do cliente do Drive · 2 de dezembro de 2026
+
+- **Teste.** Com autorização do operador, o Google Drive para computador foi
+  fechado pelo menu **Sair** no meio da varredura 8 da pasta isolada, que
+  tinha lido só a raiz. As unidades G:, H: e I: ficaram desmontadas. A
+  retomada encerrou a rodada como `parcial`, com as 2 pastas da fila como
+  `indisponivel`, sem erro de execução. O catálogo seguiu íntegro.
+- **Defeito encontrado.** O cliente troca o índice de arquivo das pastas a
+  cada reinício (16:11, 20:11, sozinho, e 21:48 no teste). A pasta isolada
+  teve as identidades `…:338`, `…:18822` e `…:331`. As três contas montadas
+  têm o mesmo número de série de volume. Com isso, a comparação recusava
+  rodadas do Drive feitas em sessões diferentes do cliente.
+- **Correção.** A migração 009 grava em cada varredura do Drive a conta, pelo
+  rótulo do volume. Ali, a comparação exige a mesma conta, o mesmo caminho e
+  a mesma política. Em NTFS continua valendo a identidade da pasta raiz.
+  Retomada, simulação e laboratório mantêm a exigência da identidade
+  original. Novo teste cobre a pasta recriada, outra conta e rodada sem conta.
+- **Verificação no Drive.** Varredura 10 completa e 11 só na raiz. Novo
+  fechamento e reabertura do cliente. A retomada da 11 terminou `parcial`,
+  com 2 pastas `caminho_alterado_ou_inseguro`, sem seguir com a identidade
+  trocada. A varredura 12 terminou completa, e a comparação 10 → 12 deu
+  13 itens sem diferenças. A comparação 9 → 12 continua recusada, porque a 9
+  é anterior à migração.
+- **Migração.** Por decisão do operador, a movimentação de itens só na nuvem,
+  referências nativas e atalhos, e a desconexão durante uma execução ficam
+  para a liberação da migração, fora da `0.1.0`. Esses itens não têm
+  impressão digital na varredura comum e não chegam a um plano executável.
+- **Validação.** Versão `0.1.0.dev14`, esquema 9. 98 testes aprovados com
+  token administrativo filtrado. Ruff aprovou lint e formatação.
+- **Pendências antes da Etapa 8.** Integrar à `main` a cadeia de PRs das
+  etapas 4 a 7.

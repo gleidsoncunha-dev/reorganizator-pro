@@ -8,14 +8,14 @@ As massas e os catálogos são fictícios e ficam fora do Git.
 |---|---|---|
 | INV-01 | Importação de CP1252, UTF-8, BOM e OEM. Mapa com 14 níveis e raiz textual em unidade fictícia. Recuo inválido reverte a importação. | |
 | INV-02 | Fotografias de conteúdo e metadados e interceptação de operações de escrita e leitura de conteúdo nos fluxos de varredura, simulação, revisão e exportação. | Varredura de metadados repetida no volume virtual. Simulação nesse volume ainda pendente. |
-| INV-03 | Catálogo reaberto após interrupção, pausa e retomada sem duplicidade. A comparação de rodadas conclui ausência somente com leitura completa do pai. Falha parcial e falta de evidência em catálogo anterior geram estado indeterminado. No Drive real, com o cliente bloqueado no firewall, a retomada e uma varredura nova terminaram sem erros, e a mudança feita na nuvem durante a queda apareceu como caminho novo depois da reconexão. | Encerramento do cliente do Drive no meio da varredura, com a unidade desmontada. |
+| INV-03 | Catálogo reaberto após interrupção, pausa e retomada sem duplicidade. A comparação de rodadas conclui ausência somente com leitura completa do pai. Falha parcial e falta de evidência em catálogo anterior geram estado indeterminado. No Drive real, com o cliente bloqueado no firewall, a retomada e uma varredura nova terminaram sem erros, e a mudança feita na nuvem durante a queda apareceu como caminho novo depois da reconexão. Com o cliente fechado no meio da varredura, a retomada terminou parcial com as pastas da fila como `indisponivel`. Depois de um reinício do cliente, a retomada não segue com a identidade trocada, e a comparação entre sessões usa a conta do volume. | Nenhuma para a `0.1.0`. |
 | SEG-01 | Exclusões e ACLs do Windows, junção sem travessia e teste com atributos simulados de arquivo remoto, sob demanda e de localidade incerta. Referências nativas e atalhos entram como tipos próprios, sem abertura direta. No Drive real, um arquivo de 6 MB somente on-line continuou sem cópia local depois da varredura, e Documento e Planilha Google entraram como `referencia_nativa`, sem tamanho. O atalho do próprio Google Drive aparece no Windows como arquivo comum, com o nome e o tamanho do original, e entra como `arquivo`. | Decidir como reconhecer atalhos do Drive. O Windows não oferece nenhum sinal para isso. |
 | CLS-01 e CLS-02 | Zeros preservados, identidade vinculada, conflitos separados para revisão, competências de calendário, retificações, recálculos, parcelas e décimo terceiro. | Aceite de usabilidade do fluxo de revisão de propostas. |
 | DUP-01 | Igualdade exata exige dois hashes verificados. A varredura padrão não abre conteúdo e o hash ignora vínculos ou localidade não confirmada. | |
 | SIM-01 | Destino existente, colisão de caixa, travessia, nomes reservados, cadeia, ciclos e caminhos longos. Mudanças invalidam a aprovação. | Limites efetivos de nome e caminho do provedor. |
 | EXP-01 | CSV, JSON e XLSX verificados. Testes de campos conhecidos, proteção de nomes, fórmulas neutralizadas e recusa de sobrescrita. | |
 | UI-01 | A medição usa as conexões Qt de produção durante a varredura dos arquivos. A janela, o teclado e a ação de comparação no Painel foram verificados com catálogo fictício. O operador aprovou a comparação na interface. Com o Narrador ativo, a 100% e 200%, todas as paradas de Tab das cinco abas expõem nome e papel. A comparação foi feita só pelo teclado, e o foco volta ao botão de origem. | Nenhuma. O operador dispensou o aceite ouvindo o Narrador. |
-| MIG-01 | Laboratório NTFS com colisão na renomeação, interrupções antes e depois da operação, recuperação e reversão sem sobrescrever. Laboratório no Drive de teste com três movimentos, reversão recusada com origem ocupada e duas reversões. A nuvem conferida pela API do Drive bateu com o disco e o journal, e a sincronização foi registrada como `confirmada`. | Movimentação de itens somente on-line, referências nativas e atalhos, e desconexão durante uma execução. A varredura comum no Drive não grava impressão digital, então esses itens não chegam a um plano executável. A aplicação em dados reais depende de homologação específica e liberação expressa. |
+| MIG-01 | Laboratório NTFS com colisão na renomeação, interrupções antes e depois da operação, recuperação e reversão sem sobrescrever. Laboratório no Drive de teste com três movimentos, reversão recusada com origem ocupada e duas reversões. A nuvem conferida pela API do Drive bateu com o disco e o journal, e a sincronização foi registrada como `confirmada`. | Movimentação de itens somente on-line, referências nativas e atalhos, e desconexão durante uma execução. A varredura comum no Drive não grava impressão digital, então esses itens não chegam a um plano executável. A aplicação em dados reais depende de homologação específica e liberação expressa. Por decisão do operador em 2 de dezembro de 2026, esses itens ficam para a liberação da migração, fora da `0.1.0`. |
 | DIST-01 | Pacote Python testado em ambiente virtual limpo. | Instalador Windows x64, máquina limpa e licenças fazem parte da etapa 8. |
 
 ## Como repetir a validação local
@@ -244,8 +244,51 @@ Decisão do operador em 2 de dezembro de 2026: a `0.1.0` sai com essa
 limitação registrada. O reconhecimento do atalho fica para uma versão
 posterior.
 
-Pendente: o encerramento do cliente com a unidade desmontada no meio de uma
-varredura.
+## Encerramento do cliente do Drive · 2 de dezembro de 2026
+
+Versão `0.1.0.dev14`, cliente 134.0.1.0, mesma pasta isolada e catálogo
+privado em NTFS. O operador autorizou fechar o cliente, que desmonta as três
+contas. Antes de cada fechamento, a janela do cliente mostrava
+**Atualizado**. O fechamento foi pelo menu **Sair**, e a reabertura pelo
+atalho do menu Iniciar, no mesmo nível de privilégio da instância anterior.
+
+| Passo | Resultado |
+|---|---|
+| Varredura 8 só na raiz | `em_andamento`, 9 itens, 2 pastas na fila |
+| Cliente fechado às 21:47:54 UTC | G:, H: e I: desmontadas |
+| Retomada da 8 com a unidade desmontada | `parcial`, 2 pastas `indisponivel`, nenhuma pendente |
+| Catálogo | `integrity_check` e `foreign_key_check` aprovados |
+| Cliente reaberto às 21:48:33 e varredura 9 | `completo`, 13 itens, sem erros |
+| Comparações 8 → 9 e 7 → 9 | Recusadas: a identidade da pasta raiz mudou |
+
+Identidade da pasta isolada nas varreduras:
+
+| Varreduras | Sessão do cliente | Identidade |
+|---|---|---|
+| 1 a 7 | Iniciada às 16:11 | `428019990:0:338` |
+| 8 | Reiniciada sozinha às 20:11 | `428019990:0:18822` |
+| 9 | Reaberta no teste às 21:48 | `428019990:0:331` |
+
+O cliente troca o índice de arquivo a cada reinício, e as contas G:, H: e I:
+têm o mesmo número de série de volume. A partir da `0.1.0.dev14` (migração
+009), cada varredura no Drive grava a conta pelo rótulo do volume, e a
+comparação no Drive exige a mesma conta, o mesmo caminho e a mesma política.
+Retomada, simulação e laboratório continuam exigindo a identidade original.
+
+Depois da correção:
+
+| Passo | Resultado |
+|---|---|
+| Varredura 10 | `completo`, 13 itens, conta gravada |
+| Varredura 11 só na raiz | `em_andamento`, 2 pastas na fila |
+| Cliente fechado e reaberto às 21:54 | Unidades de volta em 4 s |
+| Retomada da 11 | `parcial`, 2 pastas `caminho_alterado_ou_inseguro` |
+| Varredura 12 e comparação 10 → 12 | `completo`, 13 itens sem diferenças |
+| Comparação 9 → 12 | Recusada: a 9 é anterior à migração e não tem a conta |
+
+Limitação: no Drive, uma pasta apagada e recriada no mesmo caminho da mesma
+conta é comparada como a mesma origem. A comparação só lê o catálogo e
+trabalha por caminho, então o resultado mostra as diferenças de caminho.
 
 ## Narrador · 2 de dezembro de 2026
 

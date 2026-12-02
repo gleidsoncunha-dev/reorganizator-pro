@@ -42,7 +42,7 @@ def catalog_overview(db):
             for row in db.execute(
                 """
                 SELECT id, source, kind, status, started_at, finished_at,
-                       root_identity, policy_version,
+                       root_identity, root_volume, policy_version,
                        (SELECT count(*) FROM scan_queue WHERE run_id = scan_runs.id)
                            AS pending
                 FROM scan_runs ORDER BY id DESC
