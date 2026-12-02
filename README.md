@@ -191,3 +191,8 @@ real continuam condicionadas ao teste no provedor, a backup independente e à
 autorização expressa. [Microsoft — renomeação com handle de diretório](https://learn.microsoft.com/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information)
 
 O [roadmap](ROADMAP.md) registra a validação e os próximos marcos, incluindo a homologação no provedor, a homologação visual da interface e o instalador Windows.
+
+## Etapa 7 — testes e homologação
+
+A [matriz de homologação](HOMOLOGACAO.md) apresenta os cenários, os comandos
+para repetir a medição em NTFS e o roteiro para validar o Google Drive virtual.

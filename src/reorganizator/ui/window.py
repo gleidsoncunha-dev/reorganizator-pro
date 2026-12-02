@@ -6,11 +6,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
-    QHBoxLayout,
+    QFrame,
+    QGridLayout,
     QLabel,
     QMainWindow,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -68,22 +70,25 @@ class MainWindow(QMainWindow):
         notice.setWordWrap(True)
         layout.addWidget(notice)
 
-        bar = QHBoxLayout()
+        bar = QGridLayout()
         self.inventory_combo = QComboBox()
         self.classification_combo = QComboBox()
         self.plan_combo = QComboBox()
-        for name, combo in (
+        selectors = (
             ("&Inventário", self.inventory_combo),
             ("C&lassificação", self.classification_combo),
             ("&Plano", self.plan_combo),
-        ):
+        )
+        for column, (name, combo) in enumerate(selectors):
             caption = QLabel(name)
             caption.setBuddy(combo)
             combo.setAccessibleName(name.replace("&", ""))
-            combo.setMinimumContentsLength(18)
+            combo.currentTextChanged.connect(combo.setToolTip)
+            combo.setMinimumContentsLength(10)
             combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            bar.addWidget(caption)
-            bar.addWidget(combo, 1)
+            bar.addWidget(caption, 0, column)
+            bar.addWidget(combo, 1, column)
+            bar.setColumnStretch(column, 1)
         self.inventory_combo.currentIndexChanged.connect(self._inventory_changed)
         self.classification_combo.currentIndexChanged.connect(
             self._classification_changed
@@ -91,7 +96,7 @@ class MainWindow(QMainWindow):
         self.plan_combo.currentIndexChanged.connect(self._plan_changed)
         refresh = QPushButton("Atualizar (F5)")
         refresh.clicked.connect(self.refresh)
-        bar.addWidget(refresh)
+        bar.addWidget(refresh, 1, 3)
         layout.addLayout(bar)
 
         self.tabs = QTabWidget()
@@ -107,7 +112,13 @@ class MainWindow(QMainWindow):
             (self.operations, "Operações"),
             (self.settings, "Configurações"),
         ):
-            self.tabs.addTab(page, title)
+            area = QScrollArea()
+            area.setWidgetResizable(True)
+            area.setFrameShape(QFrame.Shape.NoFrame)
+            area.setObjectName("pageScroll")
+            area.setAccessibleName(f"Conteúdo de {title}")
+            area.setWidget(page)
+            self.tabs.addTab(area, title)
         layout.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
 
@@ -127,7 +138,11 @@ class MainWindow(QMainWindow):
                 lambda number=number: self.tabs.setCurrentIndex(number)
             )
         QShortcut(QKeySequence(Qt.Key_F5), self).activated.connect(self.refresh)
-        self.resize(1280, 860)
+        available = self.screen().availableGeometry()
+        self.resize(
+            min(1280, available.width() * 9 // 10),
+            min(860, available.height() * 9 // 10),
+        )
         self.open_catalog(directory)
 
     # Catálogo e contexto
@@ -221,6 +236,7 @@ class MainWindow(QMainWindow):
             combo.setCurrentIndex(position)
         combo.setEnabled(bool(entries))
         combo.blockSignals(False)
+        combo.setToolTip(combo.currentText())
 
     def _fill_classifications(self, selected):
         inventory = self.inventory_combo.currentData()

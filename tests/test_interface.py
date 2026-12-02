@@ -391,3 +391,66 @@ def test_reads_answer_during_scan_and_pause_is_prompt(qtbot, tmp_path, monkeypat
     qtbot.waitUntil(lambda: window.dashboard.resume_button.isEnabled(), timeout=5000)
     report = window.dashboard.data["inventario"]
     assert report["estado"] == "em_andamento"
+
+
+def test_keyboard_reaches_all_pages_and_focuses_the_context_selectors(qtbot, tmp_path):
+    from PySide6.QtCore import Qt
+
+    _prepared(tmp_path)
+    window = _window(qtbot, tmp_path, StubDialogs())
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow, timeout=5000)
+
+    selectors = (
+        (Qt.Key.Key_I, window.inventory_combo, "Inventário"),
+        (Qt.Key.Key_L, window.classification_combo, "Classificação"),
+        (Qt.Key.Key_P, window.plan_combo, "Plano"),
+    )
+    for index in (1, 2, 3, 4, 0):
+        key = Qt.Key(int(Qt.Key.Key_1) + index)
+        qtbot.keyClick(window, key, modifier=Qt.KeyboardModifier.ControlModifier)
+        qtbot.waitUntil(
+            lambda index=index: window.tabs.currentIndex() == index, timeout=3000
+        )
+        for key, selector, label in selectors:
+            assert selector.isEnabled()
+            window.tabs.tabBar().setFocus()
+            qtbot.keyClick(window, key, modifier=Qt.KeyboardModifier.AltModifier)
+            qtbot.waitUntil(selector.hasFocus, timeout=1000)
+            assert selector.accessibleName() == label
+            assert selector.toolTip() == selector.currentText()
+
+    window.plan_combo.setCurrentIndex(0)
+    assert window.plan_combo.toolTip() == window.plan_combo.currentText()
+
+
+def test_window_fits_high_dpi_workspace_and_scrolls_dashboard_by_keyboard(
+    qtbot, tmp_path
+):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QScrollArea
+
+    window = _window(qtbot, tmp_path, StubDialogs())
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow, timeout=5000)
+    # Área lógica aproximada de uma tela Full HD a 200%, após a moldura.
+    window.resize(940, 490)
+    assert (window.width(), window.height()) == (940, 490)
+
+    for index in range(window.tabs.count()):
+        window.tabs.setCurrentIndex(index)
+        area = window.tabs.currentWidget()
+        assert isinstance(area, QScrollArea) and area.widget() is not None
+
+    window.tabs.setCurrentIndex(0)
+    area = window.tabs.currentWidget()
+    bar = area.verticalScrollBar()
+    qtbot.waitUntil(lambda: bar.maximum() > 0, timeout=2000)
+    window.tabs.tabBar().setFocus()
+    normal = area.grab().toImage()
+    area.setFocus()
+    assert area.hasFocus() and area.grab().toImage() != normal
+    qtbot.keyClick(area, Qt.Key.Key_PageDown)
+    qtbot.waitUntil(lambda: bar.value() > 0, timeout=2000)

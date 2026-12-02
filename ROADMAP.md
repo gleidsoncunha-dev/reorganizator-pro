@@ -11,7 +11,7 @@
 | 4 Simulação | Plano persistente, riscos, dependências, aprovação e exportação. | SIM-01 e EXP-01. Simulação sem alterações na origem e no destino. | Implementada e validada localmente em `0.1.0.dev6`. |
 | 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Implementada e validada localmente em `0.1.0.dev7`; revisão de propostas em `0.1.0.dev8`. Homologação visual e de usabilidade pendente. |
 | 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
-| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Pendente. |
+| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Google Drive iniciado em pasta fictícia. Aceite da equipe pendente. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Pendente. |
 
 A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco.
@@ -116,3 +116,28 @@ da etapa 5, cuja integração à base ainda está pendente. O projeto não confi
 CI ou deploy. O wheel foi verificado localmente. A distribuição com instalador
 Windows pertence à etapa 8. O aceite visual humano e os testes no Google Drive
 continuam no roadmap.
+
+## Etapa 7 · testes e homologação · 2 de dezembro de 2026
+
+- **Regressão e segurança.** 83 testes aprovados sem elevação no Windows x64.
+  Ruff aprovou lint e formatação. O teste adicional cobre arquivos somente
+  on-line e de localidade incerta com atributos simulados, além de atalhos e
+  referências nativas. O laboratório NTFS repetiu movimentos e reversões.
+- **UI-01.** 300.000 itens em NTFS com arquivos fictícios. Maior p95 de
+  38,57 ms entre as três consultas e pausa em 183,09 ms. A retomada conservou
+  o catálogo íntegro. A janela ganhou rolagem por aba, foco visível e valores
+  completos dos seletores em dicas de tela. Verificação visual no Qt Windows
+  a 100% e 200%, com regressão de teclado automatizada.
+- **Google Drive virtual.** Varredura de metadados concluída em subpasta
+  fictícia autorizada, sem erros. Contou três arquivos, um atalho e uma pasta.
+  Um ramo protegido ficou fora do catálogo. A conferência preservou os
+  metadados observados. Itens somente on-line, referências e atalhos nativos
+  e desconexão seguem para um ambiente isolado.
+- **Publicação.** Versão `0.1.0.dev10` e wheel validados localmente. A
+  entrega segue em PR sobre a branch de laboratório da etapa 6, cuja
+  integração ainda está pendente. O projeto não tem CI ou deploy configurado.
+  O instalador Windows e a validação em máquina limpa pertencem à etapa 8.
+
+A [matriz de homologação](HOMOLOGACAO.md) registra evidências e comandos para
+repetir a etapa. A validação com leitor de tela e com a equipe segue pendente.
+A reconciliação entre varreduras independentes da etapa 2 permanece no roadmap.

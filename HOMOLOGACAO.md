@@ -1,0 +1,106 @@
+# Etapa 7 — homologação do Reorganizator Pro
+
+A validação local usa Windows 11 Pro x64, 6 núcleos e 12 processadores lógicos,
+32 GB de RAM, SSD NVMe com NTFS, Python 3.14.4, SQLite 3.50.4 e PySide6 6.12.1.
+As massas e os catálogos são fictícios e ficam fora do Git.
+
+| Critério da SPEC | Evidência local | Homologação pendente |
+|---|---|---|
+| INV-01 | Importação de CP1252, UTF-8, BOM e OEM. Mapa com 14 níveis e raiz textual em unidade fictícia. Recuo inválido reverte a importação. | |
+| INV-02 | Fotografias de conteúdo e metadados e interceptação de operações de escrita e leitura de conteúdo nos fluxos de varredura, simulação, revisão e exportação. | Varredura de metadados repetida no volume virtual. Simulação nesse volume ainda pendente. |
+| INV-03 | Catálogo reaberto após interrupção, pausa e retomada sem duplicidade. Raiz substituída, subpasta desaparecida e acesso negado geram estado seguro. | Reconciliação entre varreduras independentes e desconexão do provedor real. |
+| SEG-01 | Exclusões e ACLs do Windows, junção sem travessia e teste com atributos simulados de arquivo remoto, sob demanda e de localidade incerta. Referências nativas e atalhos entram como tipos próprios, sem abertura direta. | Varredura em pasta autorizada confirmou a exclusão e o atalho. Atributos dos itens somente on-line e das referências nativas ainda pendentes. |
+| CLS-01 e CLS-02 | Zeros preservados, identidade vinculada, conflitos separados para revisão, competências de calendário, retificações, recálculos, parcelas e décimo terceiro. | Validação de usabilidade do fluxo de revisão pela equipe. |
+| DUP-01 | Igualdade exata exige dois hashes verificados. A varredura padrão não abre conteúdo e o hash ignora vínculos ou localidade não confirmada. | |
+| SIM-01 | Destino existente, colisão de caixa, travessia, nomes reservados, cadeia, ciclos e caminhos longos. Mudanças invalidam a aprovação. | Limites efetivos de nome e caminho do provedor. |
+| EXP-01 | CSV, JSON e XLSX verificados. Testes de campos conhecidos, proteção de nomes, fórmulas neutralizadas e recusa de sobrescrita. | |
+| UI-01 | A medição usa as conexões Qt de produção durante a varredura dos arquivos. A janela e o teclado foram verificados com catálogo fictício. | Usuários da equipe e leitor de tela. |
+| MIG-01 | Laboratório NTFS com colisão na renomeação, interrupções antes e depois da operação, recuperação e reversão sem sobrescrever. | A aplicação em dados reais depende de homologação específica e liberação expressa. |
+| DIST-01 | Pacote Python testado em ambiente virtual limpo. | Instalador Windows x64, máquina limpa e licenças fazem parte da etapa 8. |
+
+## Como repetir a validação local
+
+Instale o projeto com as dependências de desenvolvimento indicadas no
+[README](README.md#executar-no-powershell). Rode a suíte com uma conta Windows
+sem elevação para que os testes de negação de acesso avaliem o token usado
+pela aplicação.
+
+~~~powershell
+& $reorganizatorPython -m pytest -q
+& $reorganizatorPython -m ruff check .
+& $reorganizatorPython -m ruff format --check .
+
+$pasta = Join-Path $env:LOCALAPPDATA ("ReorganizatorQA-" + [guid]::NewGuid())
+& $reorganizatorPython scripts/homologar_varredura.py --pasta $pasta
+~~~
+
+O script exige uma pasta nova em NTFS local, com diretório pai existente. Cria
+299.700 arquivos pequenos e 300 pastas. Na reta final da varredura, mede 30
+respostas de cada consulta de até 200 itens, sem abrir uma janela. A amostra
+inclui a fila do leitor Qt e o retorno ao laço de eventos. O script solicita
+pausa, retoma na mesma execução e confere o total, os bytes e a integridade
+SQLite. A saída JSON contém tempos e contagens. O código de saída é 1 se alguma
+meta falhar. Os dados gerados ficam na pasta indicada.
+
+A janela foi inspecionada no backend Windows do Qt, em tela de 1920 × 1080, com
+fatores de escala 1 e 2 aplicados apenas ao processo. As cinco abas receberam
+áreas roláveis. Os seletores ficam em duas linhas e exibem o valor completo
+ao passar o mouse. Os atalhos de aba, o foco nos seletores e a rolagem com
+Page Down foram testados. Em 200%, algumas abas também usam rolagem horizontal.
+
+## Resultado em 2 de dezembro de 2026
+
+A suíte executada sem elevação aprovou 83 testes. Ruff aprovou lint e
+formatação. A medição começou com 271.029 itens observados e a varredura
+terminou com 300.000 itens, sem fila ou erros. A preparação levou 109,62 s,
+e o ciclo de varredura, pausa e retomada levou 45,33 s.
+
+| Consulta durante a varredura | p95 | Máximo |
+|---|---:|---:|
+| Árvore de pastas | 36,32 ms | 36,77 ms |
+| Árvore de arquivos | 38,57 ms | 40,89 ms |
+| Tabela de busca | 13,18 ms | 20,97 ms |
+
+A pausa foi confirmada em 183,09 ms, com 18 pastas ainda na fila. Foram
+atingidas as metas de p95 até 500 ms e pausa até 1 s. O percentil 95 é
+o tempo abaixo do qual ficaram aproximadamente 95% das respostas na amostra.
+A medição usa arquivos regulares sintéticos em dois níveis e cobre consultas
+do inventário. A regressão em massa reduzida cobre revisão, classificação,
+simulação e exportação. A performance no volume virtual segue pendente.
+
+O pacote Python `0.1.0.dev10` foi instalado em ambiente virtual isolado.
+O smoke passou pela CLI, exportação XLSX, janela Qt e laboratório com três
+movimentos e três reversões. A conferência SQLite confirmou esquema 6,
+integridade e chaves estrangeiras. SHA-256 do wheel
+`82284c9ba87b8f7a6710a55459aed3a0516c536b8b37e836ecf1ec0b1f0bec94`.
+
+## Evidência no Google Drive para computador
+
+A pasta fictícia criada para a homologação foi varrida com o cliente
+134.0.1.0, em unidade virtual apresentada ao Windows como FAT32. Em execução
+sem elevação, o inventário terminou como completo, sem erros, com três
+arquivos, um atalho .url e uma pasta. A política omitiu um ramo e o catálogo
+guardou somente a contagem. O teste interceptou as aberturas realizadas pelo
+adaptador e confirmou a ausência de pedidos de leitura de conteúdo ou
+escrita na pasta. Caminhos, tamanhos, datas de modificação e atributos
+coincidiram antes e depois. O catálogo ficou íntegro em NTFS.
+
+Os itens observados tinham disponibilidade desconhecida para o aplicativo e
+ficaram sem impressão digital. Os casos de arquivo comprovadamente somente
+on-line, referências nativas, atalhos nativos e desconexão controlada
+seguem para um ambiente isolado. A renomeação e a reversão foram testadas
+no laboratório NTFS.
+
+## Roteiro de homologação externa
+
+1. Em uma pasta fictícia isolada e autorizada no Google Drive para computador,
+   preparar arquivos disponíveis localmente, somente on-line, referências
+   nativas e atalhos. Registrar a versão do cliente, o modo de sincronização e
+   o estado de cada tipo antes da varredura.
+2. Usar catálogo privado em NTFS, separado da origem. Varrer somente a pasta
+   fictícia. Conferir contagens, tipos, disponibilidade, erros agregados e se
+   os itens somente on-line permaneceram sem download. Repetir em condição de
+   desconexão controlada e registrar o comportamento na retomada.
+3. Com a equipe, percorrer pelo teclado e com Narrador o fluxo de varredura,
+   classificação, ajuste, simulação e exportação. Conferir foco, rótulos e
+   acesso ao fim de cada aba em escalas de 100% e 200%.
