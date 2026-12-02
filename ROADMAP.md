@@ -11,7 +11,7 @@
 | 4 Simulação | Plano persistente, riscos, dependências, aprovação e exportação. | SIM-01 e EXP-01. Simulação sem alterações na origem e no destino. | Implementada e validada localmente em `0.1.0.dev6`. |
 | 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Comparação de varreduras no Painel aceita pelo operador em `0.1.0.dev11`. Verificação com Narrador pendente. |
 | 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
-| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Google Drive iniciado em pasta fictícia. |
+| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Pendente. |
 
 A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco.
@@ -201,6 +201,10 @@ interface. O próximo item é homologar a movimentação em um Drive de teste.
   confirmados, 1 reversão bloqueada com a origem ocupada e 2 reversões
   confirmadas. Os SHA-256 ficaram estáveis depois de 30 s de sincronização.
   Os detalhes estão na [matriz de homologação](HOMOLOGACAO.md).
-- **Pendências.** O aceite do operador no site do Drive. Os itens somente
+- **Aceite do item 2.** A nuvem, conferida pela API do Drive com a
+  autorização do operador, bateu com o disco e o journal, inclusive no
+  SHA-256 dos três arquivos. A sincronização foi registrada como `confirmada`
+  até a entrada 5, o que encerra o item 2.
+- **Pendências.** Os itens somente
   on-line, as referências nativas e a desconexão em ambiente isolado. A
   migração real depende de backup independente e de liberação expressa.
