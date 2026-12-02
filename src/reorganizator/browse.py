@@ -496,6 +496,20 @@ def operation_history(db, plan_id, operation_id):
     ]
 
 
+def operation_activity(db, plan_id, operation_id):
+    reviews = operation_history(db, plan_id, operation_id)
+    migrations = db.execute(
+        """
+        SELECT action, state, operator, error_code, coalesce(checked_at, started_at) AS time
+        FROM migration_journal
+        WHERE plan_id = ? AND operation_id = ?
+        ORDER BY seq DESC LIMIT 50
+        """,
+        (plan_id, operation_id),
+    )
+    return {"revisoes": reviews, "migracao": [dict(row) for row in migrations]}
+
+
 def describe_revision(revision, baseline=None):
     """Resumo de uma revisão de regras e diferenças em relação à base."""
     checksum, _ = revision.snapshot()

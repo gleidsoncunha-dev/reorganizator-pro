@@ -38,9 +38,9 @@ def local_path(value):
     return path
 
 
-def _error_from_windows(error):
+def _error_from_windows(error, *, strict_missing=False):
     code = error.winerror
-    if code in (2, 3, 15, 21, 53, 55, 64, 1167):
+    if code in (2, 3) or (not strict_missing and code in (15, 21, 53, 55, 64, 1167)):
         return FileNotFoundError(errno.ENOENT, "Caminho indisponível.")
     if code == 5:
         return PermissionError(errno.EACCES, "Acesso negado.")
@@ -48,12 +48,20 @@ def _error_from_windows(error):
 
 
 @contextmanager
-def path_handle(path, extra_access=0, *, share_write=True, no_recall=False):
+def path_handle(
+    path,
+    extra_access=0,
+    *,
+    share_write=True,
+    share_read=True,
+    no_recall=False,
+    strict_missing=False,
+):
     try:
         handle = win32file.CreateFile(
             str(path),
             ntsecuritycon.FILE_READ_ATTRIBUTES | extra_access,
-            win32con.FILE_SHARE_READ
+            (win32con.FILE_SHARE_READ if share_read else 0)
             | (win32con.FILE_SHARE_WRITE if share_write else 0),
             None,
             win32con.OPEN_EXISTING,
@@ -70,7 +78,7 @@ def path_handle(path, extra_access=0, *, share_write=True, no_recall=False):
         finally:
             handle.Close()
     except pywintypes.error as error:
-        raise _error_from_windows(error) from None
+        raise _error_from_windows(error, strict_missing=strict_missing) from None
 
 
 class UnsafePathError(OSError):
@@ -83,7 +91,14 @@ def directory_identity(info):
 
 
 @contextmanager
-def directory_handle(path, extra_access=0, *, expected_root=None, require_local=False):
+def directory_handle(
+    path,
+    extra_access=0,
+    *,
+    expected_root=None,
+    require_local=False,
+    share_final_write=False,
+):
     with ExitStack() as stack:
         for component in (*reversed(path.parents), path):
             access = (
@@ -93,7 +108,10 @@ def directory_handle(path, extra_access=0, *, expected_root=None, require_local=
             )
             handle, info = stack.enter_context(
                 path_handle(
-                    component, access, share_write=False, no_recall=require_local
+                    component,
+                    access,
+                    share_write=share_final_write and component == path,
+                    no_recall=require_local,
                 )
             )
             if not info[0] & DIRECTORY:
@@ -229,7 +247,7 @@ def current_user_sid():
         token.Close()
 
 
-def create_private_directory(path, user_sid):
+def create_private_directory(path, user_sid, *, exist_ok=True):
     if win32file.GetDriveType(path.anchor) != win32con.DRIVE_FIXED:
         raise PermissionError("Use um volume local fixo para o catálogo.")
     if (
@@ -252,6 +270,8 @@ def create_private_directory(path, user_sid):
         except pywintypes.error as error:
             if error.winerror != 183:
                 raise _error_from_windows(error) from None
+            if not exist_ok:
+                raise FileExistsError("A pasta protegida já existe.") from None
 
 
 def verify_private_permissions(handle, user_sid, *, directory=False):

@@ -138,4 +138,56 @@ A pausa interrompe a pasta em leitura, que volta para a fila. Fechar a janela du
 & $reorganizatorPython -m ruff format --check .
 ```
 
+## Etapa 6 — laboratório de migração
+
+O comando `laboratorio-migracao` cria um ambiente privado em `%LOCALAPPDATA%`,
+com três arquivos fictícios, origem e destino próprios e um catálogo separado.
+Ele executa ou reverte somente o plano gerado para esse ambiente, em NTFS local.
+Na janela principal, abra o catálogo informado em **Configurações** e selecione
+uma operação em **Operações** para consultar aprovações, migrações e reversões.
+
+Com a CLI instalada, execute os comandos abaixo no PowerShell. Compare as
+origens e destinos exibidos na prévia de aprovação e na prévia de execução
+antes de confirmar cada ação.
+
+```powershell
+$lab = reorganizator laboratorio-migracao preparar | ConvertFrom-Json
+$ids = $lab.itens.operacao -join ','
+$lab.itens
+$aprovacao = reorganizator --catalogo $lab.catalogo aprovar $lab.plano --operacoes $ids | ConvertFrom-Json
+$aprovacao
+reorganizator --catalogo $lab.catalogo aprovar $lab.plano --operacoes $ids --confirmar $aprovacao.revisao_plano
+
+$previa = reorganizator laboratorio-migracao executar $lab.laboratorio $lab.plano --operacoes $ids | ConvertFrom-Json
+$previa.itens
+reorganizator laboratorio-migracao executar $lab.laboratorio $lab.plano --operacoes $ids --confirmar $previa.confirmacao
+$registro = reorganizator laboratorio-migracao journal $lab.laboratorio | ConvertFrom-Json
+$registro.itens
+```
+
+Para reverter, selecione no `journal` os IDs das execuções confirmadas. Repita
+o comando com o código da prévia após conferir os caminhos.
+
+```powershell
+$execucoes = ($registro.itens | Where-Object {
+    $_.acao -eq 'executar' -and $_.estado -in 'confirmada', 'recuperada'
+}).id -join ','
+$volta = reorganizator laboratorio-migracao reverter $lab.laboratorio --execucoes $execucoes | ConvertFrom-Json
+$volta.itens
+reorganizator laboratorio-migracao reverter $lab.laboratorio --execucoes $execucoes --confirmar $volta.confirmacao
+```
+
+Se houver interrupção, rode `reorganizator laboratorio-migracao recuperar $lab.laboratorio`.
+A recuperação apenas confere os dois lados e registra o que encontrou. Uma
+tentativa que ficou na origem exige rejeitar a aprovação anterior e aprovar
+de novo antes de executar. Se o resultado for `intervencao`, consulte o
+journal e confira os dois caminhos antes de qualquer correção. Um lote pode
+ter resultados diferentes por arquivo. A saída JSON informa cada estado e a
+CLI retorna código 1 quando uma tentativa não foi concluída.
+
+A etapa valida a renomeação local sem substituição e registra a integridade por
+identidade e SHA-256. A homologação do Google Drive e a liberação de migração
+real continuam condicionadas ao teste no provedor, a backup independente e à
+autorização expressa. [Microsoft — renomeação com handle de diretório](https://learn.microsoft.com/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information)
+
 O [roadmap](ROADMAP.md) registra a validação e os próximos marcos, incluindo a homologação no provedor, a homologação visual da interface e o instalador Windows.

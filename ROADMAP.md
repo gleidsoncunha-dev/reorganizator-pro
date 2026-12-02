@@ -10,7 +10,7 @@
 | 3 Classificação | Cadastro e vínculos, taxonomia YAML, aliases, competências, nomenclatura e triagem de duplicidades. | CLS-01, CLS-02 e DUP-01 com casos fictícios representativos. | Implementada e validada localmente em `0.1.0.dev5`. |
 | 4 Simulação | Plano persistente, riscos, dependências, aprovação e exportação. | SIM-01 e EXP-01. Simulação sem alterações na origem e no destino. | Implementada e validada localmente em `0.1.0.dev6`. |
 | 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Implementada e validada localmente em `0.1.0.dev7`; revisão de propostas em `0.1.0.dev8`. Homologação visual e de usabilidade pendente. |
-| 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Liberação condicionada à homologação e à autorização expressa. |
+| 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
 | 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Pendente. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Pendente. |
 
@@ -88,3 +88,31 @@ Limitações e próximos passos: edição de categoria por item e proposta de re
 Validação em Windows x64 com Python 3.14.4: 66 testes aprovados com a suíte executada como usuário não elevado. Ruff aprovou lint e formatação. Os testes novos cobrem o registro por acréscimo, a decisão repetida sem duplicidade, a correção com categoria e com destino, as recusas de validação, o histórico, os totais, a preservação da proposta das regras, a simulação com rejeitadas fora e destino corrigido, o aviso de plano desatualizado, a exportação, o comando `revisar` e o fluxo pela janela com a origem idêntica. O wheel `0.1.0.dev8` foi instalado em ambiente limpo. O smoke repetiu o fluxo da interface até a exportação XLSX, com catálogo na versão de esquema 5. `revisar` pela CLI instalada registrou a correção e o plano anterior passou a indicar uma revisão posterior. A origem fictícia ficou intacta.
 
 Pendências: a homologação visual e de usabilidade com a equipe, a reconciliação incremental da etapa 2, a fase 7 com arquivos fictícios em volume e o instalador da fase 8 continuam no roadmap. Mudanças efetivas de taxonomia continuam nos YAMLs validados pelo administrador nas configurações.
+
+
+## Etapa 6 · laboratório de migração · 2 de dezembro de 2026
+
+- **Escopo.** `laboratorio-migracao preparar` cria um catálogo isolado com três arquivos gerados pela CLI, duas raízes privadas de NTFS local e um plano cadastrado. As identidades verificadas durante a criação e os SHA-256 esperados vinculam as operações aos arquivos do laboratório. O catálogo comum mantém o fluxo de simulação. A aplicação de arquivos reais continua condicionada à homologação do provedor, a backup independente e à autorização expressa.
+- **Execução.** O operador aprova as operações no fluxo existente e confirma um código específico da prévia do lote. O executor verifica a versão da política, o plano, a decisão vigente, o caminho, a identidade dos diretórios, a impressão digital da origem e a ausência do destino. O Windows renomeia o arquivo pelo identificador aberto e resolve o nome no diretório de destino verificado. A renomeação recusa substituição. Não há cópia seguida de exclusão. Os diretórios do laboratório são preparados antes da execução.
+- **Registro e recuperação.** A migração SQLite 006 acrescenta o vínculo do laboratório, os arquivos fictícios e o journal, preservando os catálogos anteriores. Uma trava exclusiva serializa os comandos de migração do mesmo laboratório. Cada tentativa registra a intenção em transação durável antes de mover, seguida da verificação de identidade, conteúdo e localização. A recuperação verifica os dois caminhos e registra execução recuperada, ausência de execução ou estado que exige intervenção. Ela não move arquivos. A reversão aceita uma execução confirmada ou lote com nova prévia, preserva caminhos ocupados e registra o vínculo com a ação original. O campo de sincronização é `nao_se_aplica` para NTFS local.
+- **Interface.** O catálogo do laboratório pode ser aberto pela interface. A aba **Operações** mostra no histórico da operação as migrações e reversões, com estado e horário. O comando que escreve é a CLI do laboratório, documentada no [README](README.md#etapa-6--laboratório-de-migração).
+
+**Validação local.** Windows x64 com Python 3.14.4. Pytest aprovou 80 testes,
+incluindo 14 cenários da etapa 6. O MIG-01 exercitou colisão criada durante a
+renomeação, destino ocupado na reversão, encerramento abrupto do processo antes
+e depois da chamada nativa, controle de aprovações, troca de diretório, junção
+para fora da raiz, alterações antes da leitura e confirmação de histórico
+na interface Qt em modo `offscreen`. Ruff aprovou lint e formatação.
+
+**Empacotamento.** O wheel `reorganizator_pro-0.1.0.dev9-py3-none-any.whl`
+foi construído e instalado em um ambiente virtual isolado. A CLI instalada
+confirmou três movimentos e três reversões no laboratório, sem tentativas
+pendentes. A janela foi aberta em modo `offscreen`. O catálogo ficou no esquema
+6, com `integrity_check` e `foreign_key_check` aprovados. SHA-256 do wheel:
+`836be5de7307e91a0adabd26ec8f6a504b00c4d03d4bf7bf146d21f2d7e7b3fb`.
+
+**Publicação.** O código do laboratório integra um PR sobre a branch de revisão
+da etapa 5, cuja integração à base ainda está pendente. O projeto não configura
+CI ou deploy. O wheel foi verificado localmente. A distribuição com instalador
+Windows pertence à etapa 8. O aceite visual humano e os testes no Google Drive
+continuam no roadmap.

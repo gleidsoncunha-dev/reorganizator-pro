@@ -1101,7 +1101,7 @@ class OperationsPage(QWidget):
         lower = QSplitter(Qt.Horizontal)
         self.details = _details()
         self.history = _details()
-        self.history.setAccessibleName("Histórico de revisões da operação")
+        self.history.setAccessibleName("Histórico de revisões e migração da operação")
         for title, widget in (("Detalhes", self.details), ("Histórico", self.history)):
             box = QGroupBox(title)
             QVBoxLayout(box).addWidget(widget)
@@ -1230,25 +1230,38 @@ class OperationsPage(QWidget):
         self.details.setPlainText("\n".join(lines))
         self.history.setPlainText("Carregando…")
         self.main.catalog.read(
-            browse.operation_history,
+            browse.operation_activity,
             self.main.context.plan,
             row["operacao"],
             on_result=self._history,
             on_error=self.main.show_error,
         )
 
-    def _history(self, entries):
-        if not entries:
-            self.history.setPlainText("Nenhuma revisão registrada.")
-            return
-        self.history.setPlainText(
-            "\n".join(
-                f"{text.local_time(entry['registrado_utc'])} · {text.label(entry['acao'])}"
-                f" · {entry['operador']}"
-                + (f" · destino {entry['destino']}" if entry["destino"] else "")
-                + ("" if entry["vale_para_estado_atual"] else " · superada por mudança")
-                for entry in entries
+    def _history(self, activity):
+        entries = [
+            f"{text.local_time(entry['registrado_utc'])} · {text.label(entry['acao'])}"
+            f" · {entry['operador']}"
+            + (f" · destino {entry['destino']}" if entry["destino"] else "")
+            + ("" if entry["vale_para_estado_atual"] else " · superada por mudança")
+            for entry in activity["revisoes"]
+        ]
+        states = {
+            "pendente": "pendente de recuperação",
+            "confirmada": "confirmada",
+            "recuperada": "confirmada na recuperação",
+            "nao_executada": "não executada",
+            "intervencao": "com intervenção pendente",
+        }
+        migration = []
+        for entry in activity["migracao"]:
+            label = "Migração" if entry["action"] == "executar" else "Reversão"
+            code = f" · {entry['error_code']}" if entry["error_code"] else ""
+            migration.append(
+                f"{text.local_time(entry['time'])} · {label} {states[entry['state']]}"
+                f" · {entry['operator']}{code}"
             )
+        self.history.setPlainText(
+            "\n".join([*migration, *entries]) or "Nenhuma revisão registrada."
         )
 
     # Ações
