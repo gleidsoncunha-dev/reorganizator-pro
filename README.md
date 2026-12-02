@@ -28,6 +28,33 @@ Por padrão, o catálogo fica em `%LOCALAPPDATA%\ReorganizatorPro`. A opção `-
 
 O relatório usa `completo` quando a fila termina sem erros dentro da política de exclusões, `parcial` quando houve falhas e `em_andamento` quando ainda há trabalho na fila. Pastas excluídas durante a varredura contam como uma exclusão cada. Os descendentes ficam fora da leitura. No mapa, os ramos excluídos também contabilizam descendentes que constam no TXT. A saída contém tipos, contagens e motivos genéricos. Tamanho e número de pastas vazias aparecem como indefinidos no modo mapa.
 
+## Comparar varreduras
+
+Faça duas varreduras da mesma pasta no mesmo catálogo. Use os IDs das duas
+rodadas, com a mais antiga primeiro.
+
+```powershell
+& $reorganizatorPython -m reorganizator comparar 1 2
+& $reorganizatorPython -m reorganizator --formato csv comparar 1 2
+```
+
+Na interface, selecione a rodada mais recente em **Inventário**. No
+**Painel**, use **Comparar varreduras** para escolher a rodada anterior. O
+resumo informa o estado de cada rodada e os totais. A comparação consulta
+somente o catálogo, por caminho relativo exato, e usa os metadados
+registrados. Quando as duas rodadas registram a impressão digital de
+metadados NTFS de um arquivo, ela entra na comparação. Uma troca de nome
+pode aparecer como um caminho novo e uma ausência. A igualdade do conteúdo
+exige verificação por hash.
+
+Um caminho novo ou ausente só é confirmado quando há registro de leitura
+completa da pasta pai na rodada em que o item não apareceu. Se a pasta pai
+falhou, foi excluída ou deixou de existir, a situação dos filhos fica
+indeterminada. Rodadas de versões anteriores preservam seus itens. O
+registro da leitura completa começa na `0.1.0.dev11`. Para estabelecer
+uma base com cobertura, faça uma nova varredura. A comparação aceita duas
+varreduras encerradas, inclusive quando uma delas tem estado parcial.
+
 ## Classificar e consultar propostas
 
 Para classificar o inventário de ID 1, use o comando abaixo. Ele retorna um `classificacao_id` e o identificador da revisão de regras. Consultas de propostas e duplicidades recebem o ID da classificação.

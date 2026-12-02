@@ -62,6 +62,13 @@ def _parser():
         "relatorio", help="Exibir o resumo agregado de um inventário"
     )
     report_parser.add_argument("id", type=int)
+    compare_parser = commands.add_parser(
+        "comparar", help="Comparar duas varreduras encerradas da mesma origem"
+    )
+    compare_parser.add_argument("base", type=int, help="ID da varredura anterior")
+    compare_parser.add_argument(
+        "recente", type=int, help="ID da varredura mais recente"
+    )
     classify_parser = commands.add_parser(
         "classificar", help="Classificar um inventário concluído"
     )
@@ -332,6 +339,7 @@ def main():
 
     from .catalog import open_catalog
     from .inventory import check_scan_placement, import_map, resume_scan, start_scan
+    from .reconciliation import compare_scans
     from .reports import inventory_report, write_report
 
     try:
@@ -354,6 +362,10 @@ def main():
         if args.comando == "varrer":
             check_scan_placement(args.origem, directory)
         with open_catalog(directory) as db:
+            if args.comando == "comparar":
+                report = compare_scans(db, args.base, args.recente)
+                write_report(report, sys.stdout, args.formato)
+                return 0
             if args.comando in ("classificar", "revisar", "sugestoes", "duplicidades"):
                 sys.stdout.reconfigure(encoding="utf-8")
                 write_report(_classification_report(db, args), sys.stdout, args.formato)

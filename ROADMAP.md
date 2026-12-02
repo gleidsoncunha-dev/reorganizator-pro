@@ -6,12 +6,12 @@
 |---|---|---|---|
 | 0 Diagnóstico | Leitura integral do mapa, métricas, padrões, riscos e taxonomia preliminar. | Integridade estrutural, contagens reconciliadas e decisões ligadas às evidências. | Concluída com mapa textual. |
 | 1 Especificação | PRD, SPEC, plano documental, roadmap e instruções do projeto. | Documentos coerentes, critérios de aceite vinculados e decisões de arquitetura registradas. | Documentação inicial para homologação. |
-| 2 Inventário | Importador TXT, adaptador Windows, SQLite, fila retomável e relatório local inicial. | INV-01 a INV-03 e SEG-01 em estrutura fictícia. | Base e relatório em `0.1.0.dev4`. Reconciliação e homologação do provedor pendentes. |
+| 2 Inventário | Importador TXT, adaptador Windows, SQLite, fila retomável e relatório local inicial. | INV-01 a INV-03 e SEG-01 em estrutura fictícia. | Base em `0.1.0.dev4`, comparação de rodadas em `0.1.0.dev11`. Desconexão e casos específicos do provedor pendentes. |
 | 3 Classificação | Cadastro e vínculos, taxonomia YAML, aliases, competências, nomenclatura e triagem de duplicidades. | CLS-01, CLS-02 e DUP-01 com casos fictícios representativos. | Implementada e validada localmente em `0.1.0.dev5`. |
 | 4 Simulação | Plano persistente, riscos, dependências, aprovação e exportação. | SIM-01 e EXP-01. Simulação sem alterações na origem e no destino. | Implementada e validada localmente em `0.1.0.dev6`. |
-| 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Implementada e validada localmente em `0.1.0.dev7`; revisão de propostas em `0.1.0.dev8`. Homologação visual e de usabilidade pendente. |
+| 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Comparação de varreduras no Painel aceita pelo operador em `0.1.0.dev11`. Verificação com Narrador pendente. |
 | 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
-| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Google Drive iniciado em pasta fictícia. Aceite da equipe pendente. |
+| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Google Drive iniciado em pasta fictícia. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Pendente. |
 
 A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco.
@@ -139,5 +139,40 @@ continuam no roadmap.
   O instalador Windows e a validação em máquina limpa pertencem à etapa 8.
 
 A [matriz de homologação](HOMOLOGACAO.md) registra evidências e comandos para
-repetir a etapa. A validação com leitor de tela e com a equipe segue pendente.
-A reconciliação entre varreduras independentes da etapa 2 permanece no roadmap.
+repetir a etapa. A validação com leitor de tela segue pendente.
+
+## Comparação de varreduras · 2 de dezembro de 2026
+
+A migração 007 grava a leitura completa de cada pasta na mesma transação dos
+itens. Rodadas anteriores mantêm o catálogo e suas observações. Elas não
+recebem evidência retroativa de leitura. Rodadas parciais podem ser comparadas.
+Uma ausência só é confirmada quando a rodada correspondente terminou a
+enumeração da pasta pai. Filhos de pasta removida, inacessível ou não
+visitada ficam indeterminados. O resumo é agregado por caminho relativo e
+metadados. Cada nova varredura enumera a origem novamente.
+
+O comando `comparar` e o botão **Comparar varreduras** no Painel trabalham
+com duas rodadas encerradas da mesma origem, identidade de raiz e política.
+O [roteiro de homologação](HOMOLOGACAO.md#roteiro-de-homologação-externa) inclui
+os valores esperados na comparação e a revisão por teclado e com Narrador.
+
+**Validação local.** Windows x64, Python 3.14.4 e massa fictícia em NTFS.
+Foram aprovados 88 testes com o token administrativo filtrado e um caminho
+temporário curto. Ruff aprovou lint e formatação. A CLI do pacote retornou
+os mesmos totais em JSON e CSV. O seletor e o resumo foram exercitados
+pelo teclado e inspecionados no Qt Windows a 100% e 200%. O SQLite
+confirmou esquema 7, integridade e chaves estrangeiras. A origem
+fictícia manteve conteúdo, nomes e horário de modificação durante a
+comparação.
+
+**Pacote e publicação.** O wheel `0.1.0.dev11` foi instalado e conferido
+em ambiente virtual isolado. SHA-256:
+`588fca8c3b1e6b9c9d6d5e0ce46b7b9b76a120d31d0769855e58d638bfd608ec`.
+A entrega segue em PR sobre a branch da Etapa 7, cujo PR está em rascunho.
+O repositório segue sem CI ou deploy configurado. A verificação com Narrador,
+a movimentação em Drive de teste e o instalador da Etapa 8 continuam pendentes.
+
+**Aceite do item 1.** Em 2 de dezembro de 2026, o proprietário e único
+operador confirmou a comparação das varreduras fictícias 2 e 1 no Painel.
+O [registro do aceite](HOMOLOGACAO.md) encerra a revisão de inventário e
+interface. O próximo item é homologar a movimentação em um Drive de teste.

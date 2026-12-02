@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__, browse
+from ..reconciliation import COMPARISON_LABELS, compare_scans, comparison_bases
 from . import jobs, text
 from .dialogs import Dialogs
 from .pages import (
@@ -316,6 +317,11 @@ class MainWindow(QMainWindow):
         self.classification_page.update_actions(busy, self.context)
         self.settings.update_actions(self.catalog is not None and self.catalog.busy)
 
+    def scan_comparison_bases(self):
+        return comparison_bases(
+            (self.overview or {}).get("inventarios", []), self.context.inventory
+        )
+
     def _busy_changed(self, busy):
         self.progress.setVisible(busy)
         if not busy:
@@ -395,6 +401,53 @@ class MainWindow(QMainWindow):
 
     def resume_scan(self):
         self._start_scan("Retomando a varredura", jobs.resume)
+
+    def compare_inventory(self):
+        recent = self.context.inventory
+        choices = [
+            (
+                (
+                    f"{row['id']} · {text.label(row['status'])} · "
+                    f"{text.local_time(row['finished_at'])}"
+                ),
+                row["id"],
+            )
+            for row in self.scan_comparison_bases()
+        ]
+        if not choices:
+            return
+        base = self.dialogs.choose_comparison_base(choices)
+        if base is not None:
+            self.run_task(
+                "Comparação de varreduras",
+                compare_scans,
+                base,
+                recent,
+                on_result=self._show_scan_comparison,
+            )
+
+    def _show_scan_comparison(self, report):
+        lines = [
+            (
+                f"Varredura base {report['varredura_base_id']} "
+                f"({text.label(report['estado_base'])})"
+            ),
+            (
+                f"Varredura recente {report['varredura_recente_id']} "
+                f"({text.label(report['estado_recente'])})"
+            ),
+            "",
+        ]
+        lines.extend(
+            f"{label}: {text.integer(report['itens'][key])}"
+            for key, label in COMPARISON_LABELS.items()
+        )
+        lines.append("")
+        lines.append(
+            "Uma ausência só é confirmada quando a pasta pai foi lida por completo. "
+            "A comparação usa os metadados registrados."
+        )
+        self.dialogs.info("Comparação de varreduras", "\n".join(lines))
 
     def _start_scan(self, description, fn, *args):
         started = self.run_task(

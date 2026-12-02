@@ -8,13 +8,13 @@ As massas e os catálogos são fictícios e ficam fora do Git.
 |---|---|---|
 | INV-01 | Importação de CP1252, UTF-8, BOM e OEM. Mapa com 14 níveis e raiz textual em unidade fictícia. Recuo inválido reverte a importação. | |
 | INV-02 | Fotografias de conteúdo e metadados e interceptação de operações de escrita e leitura de conteúdo nos fluxos de varredura, simulação, revisão e exportação. | Varredura de metadados repetida no volume virtual. Simulação nesse volume ainda pendente. |
-| INV-03 | Catálogo reaberto após interrupção, pausa e retomada sem duplicidade. Raiz substituída, subpasta desaparecida e acesso negado geram estado seguro. | Reconciliação entre varreduras independentes e desconexão do provedor real. |
+| INV-03 | Catálogo reaberto após interrupção, pausa e retomada sem duplicidade. A comparação de rodadas conclui ausência somente com leitura completa do pai. Falha parcial e falta de evidência em catálogo anterior geram estado indeterminado. | Desconexão do provedor real. |
 | SEG-01 | Exclusões e ACLs do Windows, junção sem travessia e teste com atributos simulados de arquivo remoto, sob demanda e de localidade incerta. Referências nativas e atalhos entram como tipos próprios, sem abertura direta. | Varredura em pasta autorizada confirmou a exclusão e o atalho. Atributos dos itens somente on-line e das referências nativas ainda pendentes. |
-| CLS-01 e CLS-02 | Zeros preservados, identidade vinculada, conflitos separados para revisão, competências de calendário, retificações, recálculos, parcelas e décimo terceiro. | Validação de usabilidade do fluxo de revisão pela equipe. |
+| CLS-01 e CLS-02 | Zeros preservados, identidade vinculada, conflitos separados para revisão, competências de calendário, retificações, recálculos, parcelas e décimo terceiro. | Aceite de usabilidade do fluxo de revisão de propostas. |
 | DUP-01 | Igualdade exata exige dois hashes verificados. A varredura padrão não abre conteúdo e o hash ignora vínculos ou localidade não confirmada. | |
 | SIM-01 | Destino existente, colisão de caixa, travessia, nomes reservados, cadeia, ciclos e caminhos longos. Mudanças invalidam a aprovação. | Limites efetivos de nome e caminho do provedor. |
 | EXP-01 | CSV, JSON e XLSX verificados. Testes de campos conhecidos, proteção de nomes, fórmulas neutralizadas e recusa de sobrescrita. | |
-| UI-01 | A medição usa as conexões Qt de produção durante a varredura dos arquivos. A janela e o teclado foram verificados com catálogo fictício. | Usuários da equipe e leitor de tela. |
+| UI-01 | A medição usa as conexões Qt de produção durante a varredura dos arquivos. A janela, o teclado e a ação de comparação no Painel foram verificados com catálogo fictício. O operador aprovou a comparação na interface. | Leitor de tela. |
 | MIG-01 | Laboratório NTFS com colisão na renomeação, interrupções antes e depois da operação, recuperação e reversão sem sobrescrever. | A aplicação em dados reais depende de homologação específica e liberação expressa. |
 | DIST-01 | Pacote Python testado em ambiente virtual limpo. | Instalador Windows x64, máquina limpa e licenças fazem parte da etapa 8. |
 
@@ -91,6 +91,13 @@ on-line, referências nativas, atalhos nativos e desconexão controlada
 seguem para um ambiente isolado. A renomeação e a reversão foram testadas
 no laboratório NTFS.
 
+## Aceite da comparação de varreduras · 2 de dezembro de 2026
+
+O proprietário, único operador do aplicativo, confirmou o teste na
+interface da versão `0.1.0.dev11`, comparando a varredura 2 com a 1 do
+catálogo fictício. O aceite encerra o item 1, de inventário e interface.
+A verificação com o Narrador permanece pendente na matriz de homologação.
+
 ## Roteiro de homologação externa
 
 1. Em uma pasta fictícia isolada e autorizada no Google Drive para computador,
@@ -101,6 +108,14 @@ no laboratório NTFS.
    fictícia. Conferir contagens, tipos, disponibilidade, erros agregados e se
    os itens somente on-line permaneceram sem download. Repetir em condição de
    desconexão controlada e registrar o comportamento na retomada.
-3. Com a equipe, percorrer pelo teclado e com Narrador o fluxo de varredura,
-   classificação, ajuste, simulação e exportação. Conferir foco, rótulos e
-   acesso ao fim de cada aba em escalas de 100% e 200%.
+3. Com o operador e em catálogo fictício, varrer uma pasta local contendo
+   três arquivos. Preservar um, substituir o conteúdo de outro por um
+   texto de tamanho diferente, remover o terceiro e adicionar um novo.
+   Varrer novamente, selecionar a segunda rodada e usar **Painel →
+   Comparar varreduras**. Esperar um caminho novo, uma ausência
+   confirmada, um item com metadados alterados e um sem diferenças.
+4. Usar o teclado e o Narrador para selecionar a rodada anterior, ler o
+   resumo e voltar ao Painel. Depois, classificar, ajustar uma proposta,
+   simular e exportar com massa fictícia. Conferir rótulos, foco e acesso
+   ao fim de cada aba em 100% e 200%. Registrar versão, escala, passos e
+   resultado, usando apenas nomes de teste.

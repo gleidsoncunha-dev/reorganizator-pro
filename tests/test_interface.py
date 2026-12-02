@@ -259,6 +259,40 @@ def _idle(qtbot, window, timeout=30000):
     qtbot.waitUntil(lambda: window.overview is not None, timeout=timeout)
 
 
+def test_dashboard_compares_two_scans_of_the_selected_source(qtbot, tmp_path):
+    class ComparisonDialogs(StubDialogs):
+        def choose_comparison_base(self, choices):
+            self.choices = choices
+            return choices[0][1]
+
+    root = tmp_path / "origem"
+    other_root = tmp_path / "outra-origem"
+    root.mkdir()
+    other_root.mkdir()
+    (root / "antigo.txt").write_bytes(b"antigo")
+    with open_catalog(tmp_path / "catalogo") as db:
+        base = start_scan(db, root)
+        resume_scan(db, base)
+        unrelated = start_scan(db, other_root)
+        resume_scan(db, unrelated)
+
+    (root / "antigo.txt").unlink()
+    (root / "novo.txt").write_bytes(b"novo")
+    dialogs = ComparisonDialogs(directory=root)
+    window = _window(qtbot, tmp_path, dialogs)
+    button = window.dashboard.compare_button
+    assert not button.isEnabled()
+    window.scan()
+    _idle(qtbot, window)
+    qtbot.waitUntil(button.isEnabled, timeout=10000)
+    button.click()
+    qtbot.waitUntil(lambda: bool(dialogs.infos), timeout=10000)
+    assert [run_id for _, run_id in dialogs.choices] == [base]
+    assert "Novos caminhos confirmados: 1" in dialogs.infos[-1]
+    assert "Ausências confirmadas: 1" in dialogs.infos[-1]
+    assert not dialogs.errors
+
+
 def test_interface_runs_the_complete_flow_until_export(qtbot, tmp_path):
     source = tmp_path / "origem"
     source.mkdir()

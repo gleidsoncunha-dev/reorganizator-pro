@@ -381,6 +381,10 @@ def _enumerate(db, run, relative_path, expected_identity, should_stop=None):
             "UPDATE items SET empty = ? WHERE run_id = ? AND path = ?",
             (int(children == 0), run_id, relative_path),
         )
+    db.execute(
+        "INSERT INTO scan_listings (run_id, path) VALUES (?, ?)",
+        (run_id, relative_path),
+    )
     _record_counts(db, run_id, "exclusoes", excluded)
     _record_counts(db, run_id, "erros", errors)
 

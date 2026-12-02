@@ -138,6 +138,10 @@ class DashboardPage(QWidget):
         self.scan_button = _button("&Varrer origem…", window.scan, primary=True)
         self.pause_button = _button("&Pausar varredura", window.pause)
         self.resume_button = _button("&Retomar varredura", window.resume_scan)
+        self.compare_button = _button("Co&mparar varreduras…", window.compare_inventory)
+        self.compare_button.setToolTip(
+            "Selecione uma varredura encerrada com uma anterior da mesma origem."
+        )
         self.classify_button = _button("&Classificar inventário", window.classify)
         self.simulate_button = _button("&Simular plano…", window.simulate)
         self.duplicates_button = _button("Consultar &duplicidades", window.duplicates)
@@ -152,6 +156,7 @@ class DashboardPage(QWidget):
                     self.resume_button,
                 ),
             ),
+            ("", (self.compare_button,)),
             (
                 "Classificação",
                 (self.classify_button, self.duplicates_button, self.hash_button),
@@ -253,6 +258,9 @@ class DashboardPage(QWidget):
         self.scan_button.setEnabled(not busy and not scan_pending)
         self.pause_button.setEnabled(scanning)
         self.resume_button.setEnabled(not busy and scan_pending)
+        self.compare_button.setEnabled(
+            not busy and bool(self.main.scan_comparison_bases())
+        )
         self.classify_button.setEnabled(not busy and has_inventory)
         self.simulate_button.setEnabled(not busy and has_classification)
         self.duplicates_button.setEnabled(not busy and has_classification)
