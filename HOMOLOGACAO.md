@@ -9,7 +9,7 @@ As massas e os catálogos são fictícios e ficam fora do Git.
 | INV-01 | Importação de CP1252, UTF-8, BOM e OEM. Mapa com 14 níveis e raiz textual em unidade fictícia. Recuo inválido reverte a importação. | |
 | INV-02 | Fotografias de conteúdo e metadados e interceptação de operações de escrita e leitura de conteúdo nos fluxos de varredura, simulação, revisão e exportação. | Varredura de metadados repetida no volume virtual. Simulação nesse volume ainda pendente. |
 | INV-03 | Catálogo reaberto após interrupção, pausa e retomada sem duplicidade. A comparação de rodadas conclui ausência somente com leitura completa do pai. Falha parcial e falta de evidência em catálogo anterior geram estado indeterminado. No Drive real, com o cliente bloqueado no firewall, a retomada e uma varredura nova terminaram sem erros, e a mudança feita na nuvem durante a queda apareceu como caminho novo depois da reconexão. | Encerramento do cliente do Drive no meio da varredura, com a unidade desmontada. |
-| SEG-01 | Exclusões e ACLs do Windows, junção sem travessia e teste com atributos simulados de arquivo remoto, sob demanda e de localidade incerta. Referências nativas e atalhos entram como tipos próprios, sem abertura direta. No Drive real, um arquivo de 6 MB somente on-line continuou sem cópia local depois da varredura, e Documento e Planilha Google entraram como `referencia_nativa`, sem tamanho. | Atalho do próprio Google Drive. O conector do Drive usado nos testes não cria atalhos. O operador precisa criar um na pasta isolada. |
+| SEG-01 | Exclusões e ACLs do Windows, junção sem travessia e teste com atributos simulados de arquivo remoto, sob demanda e de localidade incerta. Referências nativas e atalhos entram como tipos próprios, sem abertura direta. No Drive real, um arquivo de 6 MB somente on-line continuou sem cópia local depois da varredura, e Documento e Planilha Google entraram como `referencia_nativa`, sem tamanho. O atalho do próprio Google Drive aparece no Windows como arquivo comum, com o nome e o tamanho do original, e entra como `arquivo`. | Decidir como reconhecer atalhos do Drive. O Windows não oferece nenhum sinal para isso. |
 | CLS-01 e CLS-02 | Zeros preservados, identidade vinculada, conflitos separados para revisão, competências de calendário, retificações, recálculos, parcelas e décimo terceiro. | Aceite de usabilidade do fluxo de revisão de propostas. |
 | DUP-01 | Igualdade exata exige dois hashes verificados. A varredura padrão não abre conteúdo e o hash ignora vínculos ou localidade não confirmada. | |
 | SIM-01 | Destino existente, colisão de caixa, travessia, nomes reservados, cadeia, ciclos e caminhos longos. Mudanças invalidam a aprovação. | Limites efetivos de nome e caminho do provedor. |
@@ -210,9 +210,38 @@ cliente conectado e sem fila de envio.
 A tentativa de leitura durante a queda criou um registro de cache vazio,
 às 16:55:01. A varredura não lê conteúdo.
 
-Pendente: o atalho do próprio Google Drive, que o conector usado nos testes
-não cria, e o encerramento do cliente com a unidade desmontada no meio de
-uma varredura.
+### Atalho do Google Drive
+
+O operador criou pelo site, na `pasta-b`, um atalho para
+`nuvem-01 ficticio.txt`. A API do Drive confirmou o tipo
+`application/vnd.google-apps.shortcut` apontando para o original.
+
+| Verificação | Original | Atalho em `pasta-b` |
+|---|---|---|
+| Nome no Windows | `nuvem-01 ficticio.txt` | `nuvem-01 ficticio.txt`, sem `.gshortcut` nem `.lnk` |
+| Atributos e tamanho | `0x80`, 87 bytes | `0x80`, 87 bytes, sem ponto de reanálise |
+| Data de modificação | 15:19:00.191 UTC | Igual à do original |
+| Índice do arquivo no volume | `0x156` | `0x207` |
+| Catálogo, varredura 7 | `arquivo` | `arquivo` |
+| Cópia local depois da varredura | Já existia | Nenhuma |
+
+A varredura 7 terminou completa, sem erros, com 13 itens. A comparação
+6 → 7 apontou um caminho novo confirmado, que é o atalho.
+
+Limitação: o aplicativo não consegue distinguir um atalho do Drive de um
+arquivo comum. O Windows mostra o atalho com o nome, o tamanho, os
+atributos e a data do original, e só o índice do arquivo é diferente. Por
+isso o inventário conta o atalho como arquivo e soma o tamanho dele aos
+bytes conhecidos. Ele também pode aparecer como homônimo ou como família de
+versões. A varredura não abre o atalho e não baixa conteúdo. Uma varredura
+comum no Drive não grava impressão digital, e a execução de movimentos só
+existe no laboratório. O laboratório no Drive grava impressão digital, então
+um atalho colocado à mão na pasta do laboratório seria tratado como arquivo.
+Reconhecer o atalho exigiria consultar a API do Drive ou o banco interno do
+cliente, que não é documentado. Essa decisão fica para o operador.
+
+Pendente: o encerramento do cliente com a unidade desmontada no meio de uma
+varredura.
 
 ## Narrador · 2 de dezembro de 2026
 

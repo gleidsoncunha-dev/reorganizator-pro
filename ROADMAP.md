@@ -11,7 +11,7 @@
 | 4 Simulação | Plano persistente, riscos, dependências, aprovação e exportação. | SIM-01 e EXP-01. Simulação sem alterações na origem e no destino. | Implementada e validada localmente em `0.1.0.dev6`. |
 | 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Comparação de varreduras no Painel aceita pelo operador em `0.1.0.dev11`. Verificação com Narrador em `0.1.0.dev13`, com duas correções de foco e nome. Falta o aceite ouvindo o Narrador. |
 | 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
-| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. Itens só na nuvem, referências nativas e queda da conexão verificados em `0.1.0.dev13`. Falta o atalho do Drive. |
+| 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. Itens só na nuvem, referências nativas, atalho do Drive e queda da conexão verificados em `0.1.0.dev13`. O atalho do Drive é indistinguível de um arquivo pelo Windows. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Pendente. |
 
 A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco.
@@ -230,6 +230,11 @@ interface. O próximo item é homologar a movimentação em um Drive de teste.
 - **Validação.** 97 testes aprovados com token administrativo filtrado.
   Ruff aprovou lint e formatação. Os detalhes estão na
   [matriz de homologação](HOMOLOGACAO.md).
-- **Pendências.** Atalho do próprio Google Drive, encerramento do cliente no
+- **Atalho do Drive.** O atalho criado pelo operador aparece no Windows como
+  arquivo comum, com o nome, o tamanho e a data do original, e entra no
+  inventário como `arquivo`. Não foi aberto nem baixado. Reconhecê-lo exige
+  consultar a API do Drive ou o banco interno do cliente. A decisão fica com
+  o operador.
+- **Pendências.** Como tratar atalhos do Drive, encerramento do cliente no
   meio da varredura, aceite do operador ouvindo o Narrador e movimentação de
   itens somente on-line ou nativos. O instalador fica para a Etapa 8.
