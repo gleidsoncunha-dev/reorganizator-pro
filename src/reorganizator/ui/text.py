@@ -41,6 +41,12 @@ LABELS = {
     "aprovar": "Aprovação",
     "rejeitar": "Rejeição",
     "ajustar": "Ajuste de destino",
+    "aceitar": "Aceite",
+    "corrigir": "Correção",
+    "propor_regra": "Proposta de regra",
+    # Estados de revisão de proposta
+    "aceita": "Aceita",
+    "corrigida": "Corrigida",
     # Duplicidades
     "exata": "Duplicidade exata (hash)",
     "homonimos_divergentes": "Homônimos com conteúdo divergente",

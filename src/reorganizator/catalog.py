@@ -21,6 +21,7 @@ _MIGRATIONS = (
     "002_classification.sql",
     "003_planning.sql",
     "004_interface.sql",
+    "005_suggestion_reviews.sql",
 )
 
 

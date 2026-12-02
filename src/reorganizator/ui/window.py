@@ -297,6 +297,7 @@ class MainWindow(QMainWindow):
             busy, self.context, self.scan_pending, self._scanning
         )
         self.operations.update_actions(busy, self.context)
+        self.classification_page.update_actions(busy, self.context)
         self.settings.update_actions(self.catalog is not None and self.catalog.busy)
 
     def _busy_changed(self, busy):

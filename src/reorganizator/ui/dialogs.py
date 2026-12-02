@@ -64,6 +64,14 @@ class Dialogs:
         )
         return value if accepted else None
 
+    def note(self, title, prompt):
+        value, accepted = QInputDialog.getMultiLineText(self.parent, title, prompt, "")
+        return value if accepted else None
+
+    def correction(self, categories, category, target):
+        dialog = CorrectionDialog(categories, category, target, self.parent)
+        return dialog.values() if dialog.exec() == QDialog.Accepted else None
+
     def simulation_options(self):
         dialog = SimulationDialog(self.parent)
         return dialog.options() if dialog.exec() == QDialog.Accepted else None
@@ -233,3 +241,38 @@ class ExportDialog(QDialog):
     def options(self):
         output = self.output.text().strip()
         return self.kind.currentData(), Path(output) if output else None
+
+
+class CorrectionDialog(QDialog):
+    """Corrige categoria e destino de uma proposta. O destino não é recalculado."""
+
+    def __init__(self, categories, category, target, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Corrigir proposta")
+        layout = QVBoxLayout(self)
+        note = QLabel(
+            "A correção fica registrada no catálogo, com operador e horário. A proposta "
+            "das regras continua disponível. Trocar a categoria não refaz o destino: "
+            "revise o caminho abaixo."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        form = QFormLayout()
+        self.category = QComboBox()
+        if category is None:
+            self.category.addItem("(sem categoria)", None)
+        for item in categories:
+            self.category.addItem(f"{item['id']} · {item['departamento']}", item["id"])
+        position = self.category.findData(category) if category else 0
+        self.category.setCurrentIndex(max(position, 0))
+        form.addRow("&Categoria", self.category)
+        self.target = QLineEdit(target or "")
+        self.target.setAccessibleName("Destino relativo à raiz de destino")
+        self.target.setMinimumWidth(520)
+        form.addRow("&Destino", self.target)
+        layout.addLayout(form)
+        layout.addWidget(_buttons(self, "Registrar correção"))
+
+    def values(self):
+        target = self.target.text().strip()
+        return self.category.currentData(), target or None

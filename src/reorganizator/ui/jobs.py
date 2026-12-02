@@ -141,3 +141,21 @@ def rules_summary(_db, *, rules=None, register=None):
 
     revision = load_revision(directory=rules, register_path=register)
     return describe_revision(revision, baseline=load_revision())
+
+
+def review_suggestions(
+    db, classification_id, paths, action, *, category=None, target=None, note=None
+):
+    """Revisão de propostas. ``None`` em categoria ou destino mantém o valor atual."""
+    from ..classification.review import KEEP, review
+
+    return review(
+        db,
+        classification_id,
+        paths,
+        action,
+        operator=operator_name(),
+        category=KEEP if category is None else category,
+        target=KEEP if target is None else target,
+        note=note,
+    )

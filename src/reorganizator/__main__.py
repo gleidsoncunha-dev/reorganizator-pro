@@ -17,6 +17,7 @@ SITUATIONS = (
     "revalidacao_pendente",
 )
 FORMATS = ("csv", "json", "xlsx")
+REVIEW_ACTIONS = ("aceitar", "rejeitar", "corrigir", "propor_regra")
 PLANNING = (
     "simular",
     "plano",
@@ -82,6 +83,21 @@ def _parser():
     suggestions_parser.add_argument(
         "--estado", choices=("alta", "conferencia", "manual")
     )
+    review_parser = commands.add_parser(
+        "revisar",
+        help="Aceitar, rejeitar ou corrigir propostas, ou propor revisão de regra",
+    )
+    review_parser.add_argument("id", type=int, help="ID da classificação")
+    review_parser.add_argument("--acao", choices=REVIEW_ACTIONS, required=True)
+    review_parser.add_argument(
+        "--caminho",
+        action="append",
+        required=True,
+        help="Caminho de origem da proposta. Repita para revisar em lote",
+    )
+    review_parser.add_argument("--categoria", help="Nova categoria (corrigir)")
+    review_parser.add_argument("--destino", help="Novo destino relativo (corrigir)")
+    review_parser.add_argument("--nota", help="Descrição da revisão de regra")
     duplicates_parser = commands.add_parser(
         "duplicidades", help="Consultar indícios de duplicidade e evidência de hash"
     )
@@ -234,6 +250,19 @@ def _classification_report(db, args):
 
         revision = load_revision(directory=args.regras, register_path=args.cadastro)
         return classify_inventory(db, args.id, revision)
+    if args.comando == "revisar":
+        from .classification.review import KEEP, review
+
+        return review(
+            db,
+            args.id,
+            args.caminho,
+            args.acao,
+            operator=_operator(),
+            category=KEEP if args.categoria is None else args.categoria,
+            target=KEEP if args.destino is None else args.destino,
+            note=args.nota,
+        )
     if args.comando == "sugestoes":
         from .classification.service import suggestions_page
 
@@ -270,7 +299,7 @@ def main():
         if args.comando == "varrer":
             check_scan_placement(args.origem, directory)
         with open_catalog(directory) as db:
-            if args.comando in ("classificar", "sugestoes", "duplicidades"):
+            if args.comando in ("classificar", "revisar", "sugestoes", "duplicidades"):
                 sys.stdout.reconfigure(encoding="utf-8")
                 write_report(_classification_report(db, args), sys.stdout, args.formato)
                 return 0

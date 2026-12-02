@@ -71,6 +71,21 @@ Sem o cadastro, itens com categoria de cliente ficam sem vínculo e seguem para 
 
 O hash SHA-256 compara o conteúdo de arquivos com o mesmo tamanho. Por padrão, o comando de duplicidades usa metadados e revalida resultados já registrados. A opção `--calcular-hash` autoriza uma leitura limitada, com padrão de 64 MiB e 100 arquivos por chamada. Ela usa arquivos regulares com localidade e identidade confirmadas em NTFS. Catálogos antigos migram na abertura. Para calcular hash de itens observados antes da etapa 3, faça uma nova varredura autorizada para coletar a impressão digital dos metadados. Itens alterados após o inventário também exigem uma nova varredura.
 
+## Revisar propostas
+
+O analista aceita, rejeita ou corrige propostas e pode registrar uma sugestão de mudança de regra para o administrador. As propostas geradas pelas regras não mudam. Cada decisão é gravada por acréscimo no catálogo, com operador e horário.
+
+```powershell
+& $reorganizatorPython -m reorganizator revisar 1 --acao aceitar --caminho 'Clientes/00041 - Exemplo/DAS 01-2026.pdf' --caminho 'Clientes/00041 - Exemplo/DAS 02-2026.pdf'
+& $reorganizatorPython -m reorganizator revisar 1 --acao rejeitar --caminho 'Clientes/00041 - Exemplo/rascunho.pdf'
+& $reorganizatorPython -m reorganizator revisar 1 --acao corrigir --caminho 'Clientes/00041 - Exemplo/DAS 03-2026.pdf' --categoria fiscal.das --destino 'REVISAO/2026-03 - DAS.pdf'
+& $reorganizatorPython -m reorganizator revisar 1 --acao propor_regra --caminho 'Clientes/00041 - Exemplo/DAS 03-2026.pdf' --nota 'Guias sem competência no nome'
+```
+
+`aceitar` e `rejeitar` aceitam até 1.000 caminhos por chamada. `corrigir` e `propor_regra` valem para uma proposta por vez. A correção valida a categoria na revisão de regras da classificação e o destino com as mesmas regras da simulação: nomes reservados, caracteres inválidos, travessia, caminho absoluto, segmentos longos e política de exclusões. Trocar a categoria não refaz o destino. Informe o destino junto quando necessário. A proposta de regra é só uma anotação e não altera as regras.
+
+A última correção define a categoria e o destino efetivos. A última decisão entre aceitar, rejeitar e corrigir define o estado da revisão: `pendente`, `aceita`, `rejeitada` ou `corrigida`. `sugestoes` continua mostrando a proposta das regras.
+
 ## Simular, revisar e exportar
 
 O plano simulado parte de uma classificação e lista as operações hipotéticas com origem, destino, bytes conhecidos, dependências, bloqueios e riscos. Nenhum comando desta seção cria, move, renomeia ou altera itens na origem ou no destino. O disco é consultado apenas por metadados, sem hidratar arquivos da nuvem.
@@ -87,6 +102,8 @@ O plano simulado parte de uma classificação e lista as operações hipotética
 ```
 
 `simular` recebe o ID da classificação. Por padrão, usa propostas `alta` e `conferencia` de arquivos e grava o destino na própria raiz da origem. `--estados`, `--tipos` e `--destino` alteram esse escopo. O resultado traz o `plano_id`, que é usado pelos demais comandos. Planos de mapa TXT usam somente o catálogo e nunca ficam liberados, porque a origem não pode ser conferida.
+
+A simulação usa a proposta efetiva. Propostas rejeitadas ficam fora. Propostas aceitas ou corrigidas entram mesmo fora dos estados escolhidos, desde que tenham destino. Revisões feitas depois de um plano não mudam esse plano. O resumo mostra `revisoes_posteriores`, e é preciso simular de novo para incluí-las. A exportação inclui a coluna `revisao_proposta`.
 
 Bloqueios impedem a aprovação. Entre eles estão destino existente, destinos sobrepostos em semântica Windows, ancestral que é arquivo, movimentos encadeados, mudança apenas de caixa, nomes reservados, fluxos alternativos, caracteres inválidos, travessia, caminho absoluto, de dispositivo ou UNC, segmento acima de 255 e caminho completo acima de 259 unidades UTF-16. Também bloqueiam pontos de nova análise no caminho, origem alterada ou ausente e acesso incerto. Diretórios que ainda não existem aparecem como dependências virtuais.
 
@@ -106,8 +123,8 @@ A interface PySide6 reúne o mesmo fluxo em uma janela: inventário, classifica�
 Após a instalação, o atalho `reorganizator-interface` abre a mesma janela sem console. A barra superior escolhe o inventário, a classificação e o plano. As abas seguem o fluxo.
 
 - **Painel.** Importa mapas TXT, varre uma origem confirmada, pausa e retoma a varredura, classifica, consulta duplicidades, calcula hash com orçamento e simula planos. Os totais incluem arquivos, pastas, bytes conhecidos, profundidade, propostas por estado, duplicidades, conflitos e decisões. No modo mapa, bytes e pastas vazias aparecem como indisponíveis.
-- **Explorador e comparador.** Mostra a árvore atual e a proposta lado a lado, com expansão sob demanda e páginas de 200 itens. A proposta usa os destinos do plano escolhido ou, sem plano, os da classificação. A busca encontra arquivos e pastas pelo nome.
-- **Classificação.** Lista propostas com filtros por estado, cliente, departamento, exercício, competência, categoria e caminho. O painel inferior mostra justificativas, marcadores e confiança.
+- **Explorador e comparador.** Mostra a árvore atual e a proposta lado a lado, com expansão sob demanda e páginas de 200 itens. A proposta usa os destinos do plano escolhido ou, sem plano, os das regras da classificação, sem as correções do analista. A busca encontra arquivos e pastas pelo nome.
+- **Classificação.** Lista propostas com filtros por estado, revisão, cliente, departamento, exercício, competência, categoria e caminho. Permite aceitar ou rejeitar a seleção, corrigir a categoria e o destino de uma proposta e propor revisão de regra. Valores corrigidos aparecem marcados. O painel inferior mostra justificativas, a proposta das regras e o histórico de revisões.
 - **Operações.** Lista as operações do plano com situação, decisão, bloqueios e riscos. Permite revalidar, aprovar ou rejeitar a seleção ou o plano inteiro, ajustar um destino e exportar CSV, JSON ou XLSX. A aprovação revalida o plano, mostra a prévia com o código `revisao_plano` e só grava após a confirmação. O histórico mostra as revisões de cada operação.
 - **Configurações.** Mostra o catálogo e permite abrir outro. Escolhe a pasta de regras YAML e o cadastro, valida os arquivos e mostra as alterações em relação às regras padrão antes de ativá-las para a próxima classificação. Também mostra a política de exclusões. As escolhas valem para a sessão.
 

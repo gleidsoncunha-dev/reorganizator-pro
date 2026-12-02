@@ -8,6 +8,13 @@ consistente, inclusive durante uma varredura em outra conexão.
 import json
 
 from .catalog import transaction
+from .classification.review import (
+    EFFECTIVE_COLUMNS,
+    EFFECTIVE_JOINS,
+    REVIEW_FILTERS,
+    REVIEW_STATES,
+    review_totals,
+)
 from .inventory import POLICY_VERSION
 from .planning import simulation
 from .reports import _read_report
@@ -121,6 +128,7 @@ def dashboard(db, inventory_id, classification_id=None, plan_id=None):
                 "com_destino": totals["with_target"],
                 "com_cliente": totals["with_client"],
                 "pendentes_revisao": states["conferencia"] + states["manual"],
+                "revisoes": review_totals(db, classification_id),
             }
         if plan_id is not None:
             result["plano"] = simulation._summary(db, plan_id)
@@ -134,12 +142,13 @@ def tree_children(
     _limit(limit)
     with transaction(db, write=False):
         rows = db.execute(
-            """
+            f"""
             SELECT i.path, i.name, i.kind, i.size, i.modified_at, i.availability, i.empty,
-                   s.state, s.target, s.category, s.score
+                   s.state, s.score, {EFFECTIVE_COLUMNS}
             FROM items AS i
             LEFT JOIN suggestions AS s
               ON s.classification_id = ? AND s.path = i.path
+            {EFFECTIVE_JOINS}
             WHERE i.run_id = ? AND i.parent = ? AND i.name > ?
             ORDER BY i.name LIMIT ?
             """,
@@ -156,9 +165,10 @@ def tree_children(
             "pasta_vazia": None if row["empty"] is None else bool(row["empty"]),
             "tem_filhos": row["kind"] == "diretorio" and row["empty"] != 1,
             "estado": row["state"],
-            "destino": row["target"],
-            "categoria": row["category"],
+            "destino": row["eff_target"],
+            "categoria": row["eff_category"],
             "confianca": row["score"],
+            "revisao": row["review_state"] if row["state"] else None,
         }
         for row in rows[:limit]
     ]
@@ -348,13 +358,20 @@ def suggestions(
     competence=None,
     category=None,
     text=None,
+    review=None,
     after="",
     limit=PAGE_LIMIT,
 ):
-    """Propostas filtradas, paginadas pelo caminho de origem."""
+    """Propostas efetivas filtradas, paginadas pelo caminho de origem.
+
+    Os filtros de categoria e departamento usam a proposta das regras, que tem
+    índice. A coluna de revisão e os valores efetivos mostram as correções.
+    """
     _limit(limit)
     if state is not None and state not in STATES:
         raise ValueError("Estado de proposta inválido.")
+    if review is not None and review not in REVIEW_STATES:
+        raise ValueError("Estado de revisão inválido.")
     filters = []
     values = [classification_id, after]
     for column, value in (
@@ -371,14 +388,18 @@ def suggestions(
     if text and text.strip():
         filters.append(r"AND s.path LIKE ? ESCAPE '\'")
         values.append(_like(text.strip()))
+    if review is not None:
+        filters.append(f"AND {REVIEW_FILTERS[review]}")
     with transaction(db, write=False):
         rows = db.execute(
             f"""
             SELECT s.path, i.kind, i.availability, s.category, s.client_id, c.code,
                    s.employee_id, s.department, s.year, s.competence, s.document_date,
-                   s.installment, s.markers, s.evidence, s.score, s.state, s.target
+                   s.installment, s.markers, s.evidence, s.score, s.state, s.target,
+                   {EFFECTIVE_COLUMNS}
             FROM suggestions AS s
             JOIN items AS i ON i.run_id = s.inventory_id AND i.path = s.path
+            {EFFECTIVE_JOINS}
             LEFT JOIN clients AS c ON c.revision = s.revision AND c.id = s.client_id
             WHERE s.classification_id = ? AND s.path > ? {" ".join(filters)}
             ORDER BY s.path LIMIT ?
@@ -390,11 +411,12 @@ def suggestions(
             "origem": row["path"],
             "tipo": row["kind"],
             "disponibilidade": row["availability"],
-            "categoria": row["category"],
+            "categoria": row["eff_category"],
+            "categoria_regra": row["category"],
             "cliente": row["client_id"],
             "codigo_cliente": row["code"],
             "funcionario": row["employee_id"],
-            "departamento": row["department"],
+            "departamento": row["eff_department"],
             "exercicio": row["year"],
             "competencia": row["competence"],
             "data_documento": row["document_date"],
@@ -403,7 +425,9 @@ def suggestions(
             "evidencias": json.loads(row["evidence"]),
             "confianca": row["score"],
             "estado": row["state"],
-            "destino": row["target"],
+            "destino": row["eff_target"],
+            "destino_regra": row["target"],
+            "revisao": row["review_state"],
         }
         for row in rows[:limit]
     ]
@@ -411,6 +435,22 @@ def suggestions(
         "itens": items,
         "proximo_cursor": items[-1]["origem"] if len(rows) > limit else None,
     }
+
+
+def categories(db, classification_id):
+    """Categorias da revisão de regras usada pela classificação."""
+    with transaction(db, write=False):
+        return [
+            {"id": row["id"], "departamento": row["department"]}
+            for row in db.execute(
+                """
+                SELECT c.id, c.department FROM categories AS c
+                JOIN classification_runs AS cr ON cr.revision = c.revision
+                WHERE cr.id = ? ORDER BY c.id
+                """,
+                (classification_id,),
+            )
+        ]
 
 
 def operations(db, plan_id, *, situation=None, after=0, limit=PAGE_LIMIT):

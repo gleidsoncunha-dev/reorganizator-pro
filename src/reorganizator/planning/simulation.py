@@ -11,6 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from ..catalog import transaction
+from ..classification.review import EFFECTIVE_COLUMNS, EFFECTIVE_JOINS, review_mark
 from ..classification.service import classification_run
 from ..inventory import POLICY_VERSION
 from ..windows import (
@@ -107,24 +108,30 @@ def create_plan(db, classification_id, *, states=None, kinds=None, destination=N
     marks = ", ".join("?" for _ in states)
     kind_marks = ", ".join("?" for _ in kinds)
     with transaction(db):
+        # Proposta efetiva: a última correção do analista prevalece. Rejeitadas ficam
+        # fora; aceitas e corrigidas entram mesmo fora dos estados escolhidos.
         rows = db.execute(
             f"""
-            SELECT s.path, i.kind, s.target, i.size
-            FROM suggestions AS s
-            JOIN items AS i ON i.run_id = s.inventory_id AND i.path = s.path
-            WHERE s.classification_id = ? AND s.target IS NOT NULL
-              AND s.state IN ({marks}) AND i.kind IN ({kind_marks})
-            ORDER BY s.path
+            SELECT path, kind, eff_target AS target, size FROM (
+                SELECT s.path, s.state, i.kind, i.size, {EFFECTIVE_COLUMNS}
+                FROM suggestions AS s
+                JOIN items AS i ON i.run_id = s.inventory_id AND i.path = s.path
+                {EFFECTIVE_JOINS}
+                WHERE s.classification_id = ? AND i.kind IN ({kind_marks})
+            )
+            WHERE eff_target IS NOT NULL AND review_state <> 'rejeitada'
+              AND (state IN ({marks}) OR review_state IN ('aceita', 'corrigida'))
+            ORDER BY path
             """,
-            (classification_id, *states, *kinds),
+            (classification_id, *kinds, *states),
         ).fetchall()
         unchanged = sum(1 for row in rows if same_root and row["target"] == row["path"])
         plan_id = db.execute(
             """
             INSERT INTO plans (classification_id, inventory_id, revision, source_root,
                                destination_root, scope, verification, fingerprint,
-                               plan_revision, unchanged)
-            VALUES (?, ?, ?, ?, ?, ?, ?, '', 0, ?)
+                               plan_revision, unchanged, review_mark)
+            VALUES (?, ?, ?, ?, ?, ?, ?, '', 0, ?, ?)
             """,
             (
                 classification_id,
@@ -135,6 +142,7 @@ def create_plan(db, classification_id, *, states=None, kinds=None, destination=N
                 json.dumps({"estados": states, "tipos": kinds}),
                 verification,
                 unchanged,
+                review_mark(db, classification_id),
             ),
         ).lastrowid
         db.executemany(
@@ -493,6 +501,13 @@ def _summary(db, plan_id):
         (plan_id,),
     ):
         conflicts[row["severity"]][row["reason"]] = row["total"]
+    later_reviews = db.execute(
+        """
+        SELECT count(*) FROM suggestion_reviews
+        WHERE classification_id = ? AND id > ? AND action <> 'propor_regra'
+        """,
+        (plan["classification_id"], plan["review_mark"]),
+    ).fetchone()[0]
     directories = db.execute(
         """
         SELECT count(DISTINCT value) FROM operations, json_each(operations.dependencies)
@@ -528,6 +543,7 @@ def _summary(db, plan_id):
         "arquivos_sem_tamanho": totals["unknown"],
         "diretorios_virtuais": directories,
         "sem_alteracao": plan["unchanged"],
+        "revisoes_posteriores": later_reviews,
         "bloqueios": conflicts["bloqueio"],
         "riscos": conflicts["risco"],
         "aviso": NOTICE,
@@ -548,11 +564,12 @@ def operation_rows(db, plan_id, *, after=0, limit=500, situation=None):
     rows = db.execute(
         f"""
         SELECT d.id, d.source, d.kind, d.target, d.proposed_target, d.bytes, d.state,
-               d.decision, d.dependencies, s.category, s.client_id, c.code AS client_code,
-               s.employee_id, s.department, s.year, s.competence, s.score,
-               s.state AS suggestion_state, s.evidence
+               d.decision, d.dependencies, s.client_id, c.code AS client_code,
+               s.employee_id, s.year, s.competence, s.score,
+               s.state AS suggestion_state, s.evidence, {EFFECTIVE_COLUMNS}
         FROM ({DECISIONS}) AS d
         JOIN suggestions AS s ON s.classification_id = d.classification_id AND s.path = d.source
+        {EFFECTIVE_JOINS}
         LEFT JOIN clients AS c ON c.revision = s.revision AND c.id = s.client_id
         WHERE d.id > ? {where}
         ORDER BY d.id LIMIT ?
@@ -587,15 +604,16 @@ def operation_rows(db, plan_id, *, after=0, limit=500, situation=None):
             "bloqueios": conflicts[row["id"]]["bloqueio"],
             "riscos": conflicts[row["id"]]["risco"],
             "dependencias": json.loads(row["dependencies"]),
-            "categoria": row["category"],
+            "categoria": row["eff_category"],
             "cliente": row["client_id"],
             "codigo_cliente": row["client_code"],
             "funcionario": row["employee_id"],
-            "departamento": row["department"],
+            "departamento": row["eff_department"],
             "exercicio": row["year"],
             "competencia": row["competence"],
             "confianca": row["score"],
             "estado_sugestao": row["suggestion_state"],
+            "revisao_proposta": row["review_state"],
             "evidencias": json.loads(row["evidence"]),
         }
         for row in rows

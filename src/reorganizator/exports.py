@@ -48,6 +48,7 @@ COLUMNS = (
     "competencia",
     "confianca",
     "estado_sugestao",
+    "revisao_proposta",
     "evidencias",
 )
 PROTECTED = "[protegido]"
