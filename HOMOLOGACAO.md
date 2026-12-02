@@ -238,7 +238,11 @@ comum no Drive não grava impressão digital, e a execução de movimentos só
 existe no laboratório. O laboratório no Drive grava impressão digital, então
 um atalho colocado à mão na pasta do laboratório seria tratado como arquivo.
 Reconhecer o atalho exigiria consultar a API do Drive ou o banco interno do
-cliente, que não é documentado. Essa decisão fica para o operador.
+cliente, que não é documentado.
+
+Decisão do operador em 2 de dezembro de 2026: a `0.1.0` sai com essa
+limitação registrada. O reconhecimento do atalho fica para uma versão
+posterior.
 
 Pendente: o encerramento do cliente com a unidade desmontada no meio de uma
 varredura.

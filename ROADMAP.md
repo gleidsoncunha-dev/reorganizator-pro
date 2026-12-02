@@ -233,8 +233,8 @@ interface. O próximo item é homologar a movimentação em um Drive de teste.
 - **Atalho do Drive.** O atalho criado pelo operador aparece no Windows como
   arquivo comum, com o nome, o tamanho e a data do original, e entra no
   inventário como `arquivo`. Não foi aberto nem baixado. Reconhecê-lo exige
-  consultar a API do Drive ou o banco interno do cliente. A decisão fica com
-  o operador.
-- **Pendências.** Como tratar atalhos do Drive, encerramento do cliente no
-  meio da varredura, aceite do operador ouvindo o Narrador e movimentação de
+  consultar a API do Drive ou o banco interno do cliente. Por decisão do
+  operador, a `0.1.0` sai com essa limitação registrada e o reconhecimento
+  fica para uma versão posterior.
+- **Pendências.** Encerramento do cliente no meio da varredura, aceite do operador ouvindo o Narrador e movimentação de
   itens somente on-line ou nativos. O instalador fica para a Etapa 8.
