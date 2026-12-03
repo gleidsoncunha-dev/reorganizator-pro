@@ -358,6 +358,9 @@ arquivos de dados a 14 componentes com versão e licença revisadas. Nenhum
 arquivo ficou sem origem. O laboratório de migração e as ferramentas de
 build ficaram fora do pacote.
 
+Instalador do commit `1570b68`, SHA-256
+`4787f8ce95463fa87c36a02a011a4122c033f4406f524c487de46a69b06bf755`.
+
 O roteiro `scripts\verificar_instalacao.ps1` rodou no Windows PowerShell 5.1
 desta estação, que tem Python e VC++ instalados. Por isso a execução não
 substitui a máquina limpa. Resultado: 21 de 21 verificações aprovadas.
