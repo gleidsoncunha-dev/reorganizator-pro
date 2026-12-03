@@ -1,4 +1,5 @@
 import argparse
+import importlib.util
 import os
 import sqlite3
 import sys
@@ -181,6 +182,17 @@ def _parser():
     export_parser.add_argument(
         "--saida", type=Path, help="Arquivo novo em pasta local protegida"
     )
+    if lab_available():
+        _lab_parser(commands)
+    return parser
+
+
+def lab_available():
+    """O executável distribuído da 0.1.0 não inclui o laboratório de migração."""
+    return importlib.util.find_spec("reorganizator.planning.migration") is not None
+
+
+def _lab_parser(commands):
     migration = commands.add_parser(
         "laboratorio-migracao", help="Homologar migração em arquivos fictícios"
     )
@@ -218,7 +230,6 @@ def _parser():
     journal = actions.add_parser("journal", help="Consultar o registro de migração")
     journal.add_argument("laboratorio")
     journal.add_argument("--apos", type=int, default=0)
-    return parser
 
 
 def _choices(allowed):

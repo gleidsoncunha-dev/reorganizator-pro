@@ -16,7 +16,7 @@ As massas e os catálogos são fictícios e ficam fora do Git.
 | EXP-01 | CSV, JSON e XLSX verificados. Testes de campos conhecidos, proteção de nomes, fórmulas neutralizadas e recusa de sobrescrita. | |
 | UI-01 | A medição usa as conexões Qt de produção durante a varredura dos arquivos. A janela, o teclado e a ação de comparação no Painel foram verificados com catálogo fictício. O operador aprovou a comparação na interface. Com o Narrador ativo, a 100% e 200%, todas as paradas de Tab das cinco abas expõem nome e papel. A comparação foi feita só pelo teclado, e o foco volta ao botão de origem. | Nenhuma. O operador dispensou o aceite ouvindo o Narrador. |
 | MIG-01 | Laboratório NTFS com colisão na renomeação, interrupções antes e depois da operação, recuperação e reversão sem sobrescrever. Laboratório no Drive de teste com três movimentos, reversão recusada com origem ocupada e duas reversões. A nuvem conferida pela API do Drive bateu com o disco e o journal, e a sincronização foi registrada como `confirmada`. | Movimentação de itens somente on-line, referências nativas e atalhos, e desconexão durante uma execução. A varredura comum no Drive não grava impressão digital, então esses itens não chegam a um plano executável. A aplicação em dados reais depende de homologação específica e liberação expressa. Por decisão do operador em 2 de dezembro de 2026, esses itens ficam para a liberação da migração, fora da `0.1.0`. |
-| DIST-01 | Pacote Python testado em ambiente virtual limpo. | Instalador Windows x64, máquina limpa e licenças fazem parte da etapa 8. |
+| DIST-01 | Instalador `0.1.0rc1` gerado com conferência de componentes e licenças. O roteiro `verificar_instalacao.ps1` aprovou 21 verificações na estação de desenvolvimento: instalação, CLI, fluxo até a exportação, interface, origem intacta e desinstalação. | Execução do mesmo roteiro em máquina limpa (Windows Sandbox ou outro computador). Revisão das atribuições de terceiros embutidas nas DLLs do Qt antes de publicar. |
 
 ## Como repetir a validação local
 
@@ -348,3 +348,42 @@ foco escolhido pelo usuário e os nomes dos viewports.
    simular e exportar com massa fictícia. Conferir rótulos, foco e acesso
    ao fim de cada aba em 100% e 200%. Registrar versão, escala, passos e
    resultado, usando apenas nomes de teste.
+
+## Distribuição · 2 de dezembro de 2026
+
+O instalador `ReorganizatorPro-0.1.0rc1-instalador.exe` (31,5 MB, 110 MB
+instalado) foi gerado por `scripts\empacotar.ps1` com PyInstaller 6.19.0 e
+Inno Setup 6. A conferência de componentes atribuiu os 777 módulos, DLLs e
+arquivos de dados a 14 componentes com versão e licença revisadas. Nenhum
+arquivo ficou sem origem. O laboratório de migração e as ferramentas de
+build ficaram fora do pacote.
+
+Instalador do commit `1570b68`, SHA-256
+`4787f8ce95463fa87c36a02a011a4122c033f4406f524c487de46a69b06bf755`.
+
+O roteiro `scripts\verificar_instalacao.ps1` rodou no Windows PowerShell 5.1
+desta estação, que tem Python e VC++ instalados. Por isso a execução não
+substitui a máquina limpa. Resultado: 21 de 21 verificações aprovadas.
+
+| Verificação | Resultado |
+|---|---|
+| Instalação silenciosa por usuário, sem elevação | Código 0. Arquivos, três atalhos e registro de desinstalação com a versão. |
+| Licenças | `licencas\componentes.json` com 14 componentes, textos LGPL-3.0 e GPL-3.0. |
+| Linha de comando | `--versao` igual ao instalador. `laboratorio-migracao` recusado com código 2. |
+| Fluxo | Varredura completa, relatório, classificação com cadastro fictício, aceite de proposta, simulação com 3 operações, aprovação com prévia e exportação XLSX. |
+| Origem | Nomes, tamanhos, datas, atributos e SHA-256 iguais antes e depois. |
+| Interface | Janela "Reorganizator Pro 0.1.0rc1" aberta com o catálogo do teste e fechada com código 0. |
+| Desinstalação | Programa, atalhos e registro removidos. Catálogo do usuário preservado. |
+
+Na primeira execução, a varredura do executável falhou com
+`ModuleNotFoundError: win32timezone`. O `pywintypes` importa esse módulo
+por código C ao converter datas, e o PyInstaller não o detecta. O spec passou
+a declará-lo, e a segunda execução aprovou todas as verificações.
+
+**Pendente para fechar o DIST-01.** Rodar o mesmo roteiro em máquina limpa.
+`scripts\testar_maquina_limpa.ps1` faz isso no Windows Sandbox, sem rede,
+mas o recurso está desabilitado nesta estação e habilitá-lo exige
+administrador e reinício. Antes de publicar, revisar também as atribuições
+de terceiros embutidas nas DLLs do Qt, hoje indicadas por link no
+`licencas\LEIA-ME.md`. O executável não tem assinatura digital, e o
+SmartScreen avisa na primeira execução.

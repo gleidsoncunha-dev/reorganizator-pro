@@ -263,3 +263,38 @@ O [roadmap](ROADMAP.md) registra a validação e os próximos marcos, incluindo 
 
 A [matriz de homologação](HOMOLOGACAO.md) apresenta os cenários, os comandos
 para repetir a medição em NTFS e o roteiro para validar o Google Drive virtual.
+
+## Etapa 8 — distribuição
+
+O instalador Windows x64 traz o aplicativo congelado com PyInstaller em modo
+`onedir`, sem exigir Python na estação. Ele instala só para o usuário, sem
+elevação, em `%LOCALAPPDATA%\Programs\Reorganizator Pro`, com atalhos para a
+interface, o [manual](MANUAL.md) e as licenças. A versão distribuída é
+somente leitura: o comando `laboratorio-migracao` fica fora do pacote.
+
+Para gerar o instalador, é preciso o Python 3.14 x64 (`py -V:3.14`) e o
+Inno Setup 6 (`ISCC.exe`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\empacotar.ps1
+```
+
+O script recria `build\venv-dist` com as versões de
+[packaging/requisitos-empacotamento.txt](packaging/requisitos-empacotamento.txt),
+gera o executável, converte o manual em HTML, confere a origem, a versão e a
+licença de cada componente (`scripts\componentes.py`) e compila o instalador
+em `build\instalador`, com o arquivo `.sha256` ao lado. A conferência reprova
+qualquer arquivo sem origem conhecida ou dependência com versão ou licença
+fora da tabela revisada.
+
+Para verificar o DIST-01, rode na máquina de destino, sem Python:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\verificar_instalacao.ps1 -Instalador .\ReorganizatorPro-<versão>-instalador.exe
+```
+
+O roteiro instala, confere arquivos, atalhos, registro e licenças, percorre
+varredura, relatório, classificação, revisão, simulação, aprovação e
+exportação XLSX em uma pasta fictícia de `%TEMP%`, abre e fecha a interface
+e desinstala. `scripts\testar_maquina_limpa.ps1` faz o mesmo no Windows
+Sandbox, que precisa estar habilitado.
