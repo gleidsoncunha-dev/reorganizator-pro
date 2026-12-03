@@ -9,7 +9,7 @@ import win32con
 
 from .catalog import transaction
 from .inventory import protection_reason
-from .planning.paths import is_protected, windows_key
+from .planning.paths import is_protected
 from .planning.simulation import _summary, catalog_directory, operation_rows
 from .windows import (
     create_private_directory,
@@ -18,6 +18,7 @@ from .windows import (
     local_path,
     path_handle,
     verify_private_permissions,
+    windows_key,
 )
 
 FORMATS = ("csv", "json", "xlsx")

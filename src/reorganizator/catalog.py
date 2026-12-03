@@ -26,6 +26,7 @@ _MIGRATIONS = (
     "007_scan_listings.sql",
     "008_drive_lab.sql",
     "009_drive_scope.sql",
+    "010_roots.sql",
 )
 
 

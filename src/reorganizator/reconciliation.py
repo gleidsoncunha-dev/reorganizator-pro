@@ -1,7 +1,7 @@
 """Comparação de observações persistidas, com cobertura por diretório."""
 
 from .catalog import transaction
-from .planning.paths import windows_key
+from .windows import windows_key
 
 COMPARISON_LABELS = {
     "novos_confirmados": "Novos caminhos confirmados",

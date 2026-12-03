@@ -25,8 +25,8 @@ from ..windows import (
     directory_identity,
     file_fingerprint,
     path_handle,
+    windows_key,
 )
-from .paths import windows_key
 
 _MAX_BYTES = 64 * 1024 * 1024
 

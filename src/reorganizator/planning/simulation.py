@@ -21,6 +21,7 @@ from ..windows import (
     local_path,
     path_handle,
     verified_file,
+    windows_key,
 )
 from .paths import (
     MAX_PATH_UNITS,
@@ -30,7 +31,6 @@ from .paths import (
     loose_key,
     target_problems,
     utf16_units,
-    windows_key,
 )
 
 STATES = ("alta", "conferencia", "manual")

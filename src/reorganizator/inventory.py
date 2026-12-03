@@ -6,6 +6,7 @@ from datetime import UTC
 from pathlib import Path, PurePosixPath
 
 from .catalog import transaction
+from .roots import DRIVE_TEMPORARY, detect_profile, register_root
 from .windows import (
     DIRECTORY,
     NONLOCAL_ATTRIBUTES,
@@ -25,7 +26,8 @@ from .windows import (
     valid_component,
 )
 
-POLICY_VERSION = 1
+# Versão 2: as pastas temporárias do Drive ficam fora da varredura do espelho.
+POLICY_VERSION = 2
 _PROTECTED_EXTENSIONS = {".bak", ".key", ".kdbx", ".p12", ".pem", ".pfx"}
 _PROTECTED_NAMES = {
     ".aws",
@@ -98,14 +100,20 @@ def protection_reason(name, *, directory):
 
 
 def _start(
-    db, kind, source, root_identity=None, volume_profile="padrao", root_volume=None
+    db,
+    kind,
+    source,
+    root_identity=None,
+    volume_profile="padrao",
+    root_volume=None,
+    root=None,
 ):
     return db.execute(
         """
         INSERT INTO scan_runs
             (source, kind, status, policy_version, root_identity, volume_profile,
-             root_volume)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+             root_volume, root_id, root_profile)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             str(source),
@@ -115,6 +123,8 @@ def _start(
             root_identity,
             volume_profile,
             root_volume,
+            None if root is None else root["id"],
+            None if root is None else root["profile"],
         ),
     ).lastrowid
 
@@ -282,6 +292,7 @@ def start_scan(db, root, *, volume_profile="padrao"):
     ):
         raise ValueError("O perfil de volume não corresponde à origem.")
     root_volume = drive_fs_label(root)
+    detection = detect_profile(root)
     with transaction(db):
         active = db.execute(
             "SELECT id FROM scan_runs WHERE status = 'em_andamento'"
@@ -290,12 +301,34 @@ def start_scan(db, root, *, volume_profile="padrao"):
             raise ValueError(
                 f"Já existe uma varredura em andamento (ID {active['id']}). Use retomar."
             )
-        run_id = _start(db, "varredura", root, identity, volume_profile, root_volume)
+        root_id = register_root(db, root, identity, detection)
+        registered = db.execute(
+            "SELECT id, profile FROM roots WHERE id = ?", (root_id,)
+        ).fetchone()
+        run_id = _start(
+            db,
+            "varredura",
+            root,
+            identity,
+            volume_profile,
+            root_volume,
+            registered,
+        )
         db.execute(
             "INSERT INTO scan_queue (run_id, path, identity) VALUES (?, '', ?)",
             (run_id, identity),
         )
     return run_id
+
+
+def register_root_path(db, path):
+    """Registra uma raiz escolhida pelo operador, com as mesmas conferências da
+    varredura, e retorna o ID."""
+    catalog = Path(db.execute("PRAGMA database_list").fetchone()[2]).parent
+    root, identity = check_scan_placement(path, catalog)
+    detection = detect_profile(root)
+    with transaction(db):
+        return register_root(db, root, identity, detection)
 
 
 def _entry_kind(name, attributes, tag):
@@ -337,6 +370,11 @@ def _enumerate(db, run, relative_path, expected_identity, should_stop=None):
                 errors["nome_incompativel"] += 1
                 continue
             reason = protection_reason(name, directory=bool(attributes & DIRECTORY))
+            if (
+                run["root_profile"] == "drive_espelho"
+                and name.casefold() in DRIVE_TEMPORARY
+            ):
+                reason = "temporario_do_drive"
             if reason:
                 excluded[reason] += 1
                 continue

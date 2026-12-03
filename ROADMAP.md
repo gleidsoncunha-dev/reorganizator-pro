@@ -390,3 +390,62 @@ desta etapa.
 roadmap e instruções do projeto. Não houve mudança de código, então pytest e
 Ruff não foram executados para este lote. O projeto não tem CI nem deploy, e
 nada foi publicado além do push da branch.
+
+## Etapa 9 · incremento 1 · perfil de volume e autorização por raiz · 3 de dezembro de 2026
+
+- **Perfil do volume.** `roots.py` detecta o perfil da SPEC §3 sem abrir
+  arquivos: unidade de rede, removível, sem volume próprio (`SUBST`) ou sistema
+  de arquivos sem identidade ficam `somente_leitura`; FAT32 com armazenamento
+  remoto e sem vínculos físicos é `drive_streaming`; NTFS fixo é `ntfs_local`
+  ou `drive_espelho`. O espelho vem da configuração local do cliente
+  (`%LOCALAPPDATA%\Google\DriveFS\root_preference_sqlite.db`, tabela `roots`,
+  campo `last_seen_absolute_path`), lida numa cópia temporária com o WAL, para
+  não disputar travas com o cliente. Cada raiz espelhada guarda a conta
+  (`drive:<account_token>`). Pastas do computador sincronizadas pelo Drive
+  também contam como espelho, com motivo próprio.
+- **Dúvida.** Sem configuração legível, pastas `.tmp.drivedownload` ou
+  `.tmp.driveupload` acima da raiz marcam indício de sincronização. A raiz fica
+  NTFS local e só aceita autorização depois que o operador declara se ela é
+  sincronizada. A configuração do cliente prevalece sobre a declaração. Uma raiz
+  que contém um espelho (por exemplo `C:\GoogleDrive`) não aceita autorização:
+  o operador escolhe o espelho ou uma pasta fora dele.
+- **Migração 010.** Cria `roots` e `root_authorizations` e acrescenta
+  `root_id` e `root_profile` em `scan_runs`. Toda varredura registra ou atualiza
+  a raiz e grava o perfil. A autorização é por acréscimo, com operador, horário
+  e forma de recuperação (`backup_independente`, `lixeira_drive` só no espelho,
+  ou `outro` com descrição), atendendo à confirmação da SPEC §8.2. Ela guarda
+  perfil, conta, identidade da pasta e volume. Se a conferência seguinte
+  encontrar outro valor, o estado passa a `invalidada`. `check_execution`
+  confere a raiz no disco e exige autorização vigente. É o ponto que o executor
+  do incremento 2 vai chamar.
+- **Exclusões.** Na varredura de uma raiz espelhada, `.tmp.drivedownload` e
+  `.tmp.driveupload` ficam fora com o motivo `temporario_do_drive`. A política
+  passou à versão 2. Varreduras anteriores não alimentam simulação nem hash e
+  precisam ser refeitas.
+- **CLI e interface.** `raizes listar | registrar | conferir | autorizar |
+  revogar | declarar`. A confirmação da varredura mostra o perfil detectado. A
+  aba **Configurações** ganhou o grupo "Raízes e autorização de execução", com
+  registro, conferência no disco, autorização com a forma de recuperação,
+  revogação e declaração de sincronização.
+- `windows_key` passou de `planning/paths.py` para `windows.py`, para que
+  `roots.py` não dependa do planejamento.
+
+**Versão.** `0.2.0.dev1`. A `0.1.0rc1` continua sendo a candidata distribuída.
+
+**Validação.** 121 testes aprovados nesta sessão, 19 deles novos: tabela de
+perfis, espelho pela configuração (caixa, prefixo de nome, pasta do
+computador, raiz que contém espelho), indício pelas temporárias, leitura da
+configuração com linhas ainda no WAL e sem alterar o original, configuração
+ausente ou corrompida, autorização, revogação, invalidação por perfil, por
+conta e por troca da pasta, recusa nos perfis só de leitura, declaração de
+sincronização, exclusão das temporárias na varredura, CLI e interface. Ruff
+aprovou lint e formatação. Conferência somente leitura nesta estação, sem
+catálogo: a pasta fictícia autorizada no espelho foi detectada como espelho do
+Meu Drive com conta, `C:\GoogleDrive` como NTFS local que contém espelho,
+`C:\PROJETOS` como NTFS local e `H:` como streaming. Nenhuma pasta real foi
+registrada nem autorizada. O projeto segue sem CI ou deploy.
+
+**Próximo passo.** Incremento 2: executor geral sobre o catálogo comum, com
+`criar_pasta` e `mover_arquivo`, journal, recuperação, reversão, trava por raiz
+e lotes de até 500 operações, chamando `check_execution` para origem e
+destino.

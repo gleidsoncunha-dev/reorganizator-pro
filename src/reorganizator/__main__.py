@@ -182,9 +182,47 @@ def _parser():
     export_parser.add_argument(
         "--saida", type=Path, help="Arquivo novo em pasta local protegida"
     )
+    _roots_parser(commands)
     if lab_available():
         _lab_parser(commands)
     return parser
+
+
+def _roots_parser(commands):
+    roots = commands.add_parser(
+        "raizes", help="Perfil do volume e autorização de execução por raiz"
+    )
+    actions = roots.add_subparsers(dest="acao_raiz", required=True)
+    actions.add_parser("listar", help="Listar as raízes registradas")
+    register = actions.add_parser(
+        "registrar", help="Registrar uma pasta e detectar o perfil do volume"
+    )
+    register.add_argument("caminho", type=Path)
+    check = actions.add_parser(
+        "conferir", help="Conferir de novo, no disco, o perfil de uma raiz"
+    )
+    check.add_argument("id", type=int)
+    authorize = actions.add_parser(
+        "autorizar", help="Autorizar a execução de planos aprovados na raiz"
+    )
+    authorize.add_argument("id", type=int)
+    authorize.add_argument(
+        "--recuperacao",
+        choices=("backup_independente", "lixeira_drive", "outro"),
+        required=True,
+        help="Como os arquivos serão recuperados se algo der errado",
+    )
+    authorize.add_argument(
+        "--nota", help="Descrição da recuperação (obrigatória em outro)"
+    )
+    revoke = actions.add_parser("revogar", help="Revogar a autorização de execução")
+    revoke.add_argument("id", type=int)
+    declare = actions.add_parser(
+        "declarar",
+        help="Informar se uma raiz NTFS local em dúvida é sincronizada pelo Drive",
+    )
+    declare.add_argument("id", type=int)
+    declare.add_argument("--sincronizada", choices=("sim", "nao"), required=True)
 
 
 def lab_available():
@@ -337,6 +375,34 @@ def _classification_report(db, args):
     )
 
 
+def _roots_report(db, args):
+    from . import roots
+    from .inventory import register_root_path
+
+    if args.formato != "json":
+        raise ValueError("Os comandos de raízes respondem em JSON.")
+    action = args.acao_raiz
+    if action == "listar":
+        return {"raizes": roots.list_roots(db)}
+    if action == "registrar":
+        return roots.get_root(db, register_root_path(db, args.caminho))
+    if action == "conferir":
+        return roots.refresh_root(db, args.id)
+    if action == "autorizar":
+        return roots.authorize_execution(
+            db,
+            args.id,
+            recovery=args.recuperacao,
+            note=args.nota,
+            operator=_operator(),
+        )
+    if action == "revogar":
+        return roots.revoke_execution(db, args.id, operator=_operator())
+    return roots.declare_sync(
+        db, args.id, args.sincronizada == "sim", operator=_operator()
+    )
+
+
 def _migration_report(args):
     from .planning import migration
     from .planning.migration_lab import prepare_lab
@@ -403,6 +469,10 @@ def main():
             if args.comando in ("classificar", "revisar", "sugestoes", "duplicidades"):
                 sys.stdout.reconfigure(encoding="utf-8")
                 write_report(_classification_report(db, args), sys.stdout, args.formato)
+                return 0
+            if args.comando == "raizes":
+                sys.stdout.reconfigure(encoding="utf-8")
+                write_report(_roots_report(db, args), sys.stdout, "json")
                 return 0
             if args.comando in PLANNING:
                 if args.formato != "json":
