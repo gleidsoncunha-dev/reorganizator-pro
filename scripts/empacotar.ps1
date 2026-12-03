@@ -98,7 +98,7 @@ $hash = (Get-FileHash -Algorithm SHA256 $instalador).Hash.ToLowerInvariant()
 $nome = Split-Path $instalador -Leaf
 Set-Content -Encoding ascii -Path "$instalador.sha256" -Value "$hash  $nome"
 $commit = (git -C $raiz rev-parse --short HEAD)
-$alterado = [bool](git -C $raiz status --porcelain)
+$alterado = [bool](git -C $raiz status --porcelain --untracked-files=no)
 [pscustomobject]@{
     versao        = $versao
     commit        = $commit
