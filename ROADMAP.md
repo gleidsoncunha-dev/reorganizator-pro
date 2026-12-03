@@ -5,7 +5,7 @@
 | Fase | Entrega | Critério para concluir | Estado |
 |---|---|---|---|
 | 0 Diagnóstico | Leitura integral do mapa, métricas, padrões, riscos e taxonomia preliminar. | Integridade estrutural, contagens reconciliadas e decisões ligadas às evidências. | Concluída com mapa textual. |
-| 1 Especificação | PRD, SPEC, plano documental, roadmap e instruções do projeto. | Documentos coerentes, critérios de aceite vinculados e decisões de arquitetura registradas. | Documentação inicial para homologação. |
+| 1 Especificação | PRD, SPEC, plano documental, roadmap e instruções do projeto. | Documentos coerentes, critérios de aceite vinculados e decisões de arquitetura registradas. | Documentação inicial para homologação. Versão documental 0.2 em 3 de dezembro de 2026, com a execução em pastas reais. |
 | 2 Inventário | Importador TXT, adaptador Windows, SQLite, fila retomável e relatório local inicial. | INV-01 a INV-03 e SEG-01 em estrutura fictícia. | Base em `0.1.0.dev4`, comparação de rodadas em `0.1.0.dev11`. Desconexão e casos específicos do provedor pendentes. |
 | 3 Classificação | Cadastro e vínculos, taxonomia YAML, aliases, competências, nomenclatura e triagem de duplicidades. | CLS-01, CLS-02 e DUP-01 com casos fictícios representativos. | Implementada e validada localmente em `0.1.0.dev5`. |
 | 4 Simulação | Plano persistente, riscos, dependências, aprovação e exportação. | SIM-01 e EXP-01. Simulação sem alterações na origem e no destino. | Implementada e validada localmente em `0.1.0.dev6`. |
@@ -13,8 +13,9 @@
 | 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
 | 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. Itens só na nuvem, referências nativas, atalho do Drive e queda da conexão verificados em `0.1.0.dev13`. O atalho do Drive é indistinguível de um arquivo pelo Windows. Encerramento do cliente no meio da varredura e comparação entre sessões do cliente em `0.1.0.dev14`. Movimentação de itens só na nuvem, nativos e atalhos fica para a liberação da migração, fora da `0.1.0`. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Instalador `0.1.0rc1` com conferência de componentes e licenças e smoke aprovado na estação de desenvolvimento. Máquina limpa pendente. |
+| 9 Execução em pastas reais | Raízes de execução, plano executável com criação de pastas, movimento de arquivos e pastas, transferência entre volumes, exclusão para a Lixeira, reversão, recuperação e conferência de transferência, na CLI e na interface. | EXE-01 a EXE-07 em árvores fictícias e na pasta de teste do espelho do Drive. DIST-01 repetido com a `0.2.0`. | Especificada na versão documental 0.2. Implementação não iniciada. |
 
-A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco.
+A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco. A execução em pastas reais é o marco `0.2.0` (etapa 9).
 
 Para o primeiro incremento, criar uma árvore fictícia com hierarquia de 14 níveis, aliases, nomes ambíguos, itens em diferentes estados e colisões. Implementar o importador e a persistência antes da enumeração do volume. Depois, conectar o scanner somente leitura e medir retomada. A documentação está na [SPEC.md](SPEC.md).
 
@@ -324,3 +325,68 @@ instalador, falta revisar as atribuições de terceiros embutidas nas DLLs do
 Qt e decidir sobre assinatura digital, sem a qual o SmartScreen avisa na
 primeira execução. O instalador não foi publicado. O repositório segue sem
 CI ou deploy.
+
+## Execução em pastas reais · especificação · 3 de dezembro de 2026
+
+**Pedido do operador.** Organizar documentos em qualquer pasta do computador,
+inclusive pastas sincronizadas pelo Google Drive para computador. O operador
+desligou o modo streaming e usa o espelhamento. O aplicativo precisa, além de
+ler e comparar, executar a transferência: criar pastas, mover e excluir quando
+for o caso.
+
+**Decisões registradas na [SPEC](SPEC.md) versão documental 0.2.**
+
+- Execução em qualquer raiz NTFS local, inclusive o Meu Drive espelhado.
+  Streaming do Drive, drives compartilhados, rede e removíveis ficam só para
+  leitura. A autorização de execução é por raiz e separada da leitura.
+- Seis tipos de operação: `criar_pasta`, `mover_arquivo`, `mover_pasta`,
+  `transferir_arquivo`, `excluir_arquivo` e `excluir_pasta_vazia`, com ordem
+  fixa dentro do lote.
+- Exclusão sempre para a Lixeira do Windows, nunca definitiva, com motivo
+  registrado e aprovação separada. Item que o Windows não consegue reciclar é
+  recusado. Regras só sugerem exclusões.
+- Transferência entre volumes copia sem sobrescrita, confere SHA-256 dos dois
+  lados e só então manda a origem à Lixeira. Não é usada como alternativa
+  automática a um movimento que falhou.
+- Lotes de até 500 operações por padrão, configuráveis até 5.000, no lugar do
+  limite de 50 do laboratório.
+- No espelho, movimento entre contas do Drive e itens nativos (`.gdoc`,
+  `.gsheet`, `.gslides`, atalhos) ficam bloqueados até a homologação. A
+  conferência de sincronização continua separada da confirmação no disco.
+- Conferência de transferência por plano ou entre duas pastas, por caminho
+  relativo e por tamanho e SHA-256, com resultado exportável.
+- Manifesto do lote gravado fora da raiz antes da primeira execução e
+  confirmação, pelo operador, de como recuperará os arquivos.
+
+**Versão.** Lote apenas documental. O pacote continua em `0.1.0rc1`, sem
+incremento, porque nenhum código ou artefato mudou. A especificação passou à
+versão documental 0.2. A execução será entregue como `0.2.0`, com versões
+`0.2.0.devN` a cada incremento.
+
+**Incrementos propostos para a etapa 9.**
+
+1. Perfil de volume e autorização de execução por raiz, com detecção do
+   espelho do Drive e migração SQLite numerada.
+2. Executor geral a partir do laboratório: `criar_pasta`, `mover_arquivo`,
+   journal, recuperação e reversão sobre o catálogo comum, com a trava por
+   raiz e lotes maiores (EXE-01, EXE-02, EXE-04).
+3. `mover_pasta` com verificação da subárvore.
+4. Exclusão para a Lixeira, restauração e sugestões de exclusão (EXE-03).
+5. Conferência de transferência (EXE-06).
+6. Transferência entre volumes (EXE-07).
+7. Interface: execução, pausa, recuperação, reversão e conferência na aba
+   **Operações**, e atualização do [manual](MANUAL.md).
+8. Homologação no espelho, em pasta fictícia autorizada (EXE-05), e
+   empacotamento `0.2.0` com o DIST-01.
+
+**Pendências e pontos a confirmar.** Comportamento do cliente do Drive no
+espelho ao mover, ao excluir e ao restaurar pela Lixeira do Windows
+(identificador, compartilhamento e versões). Como o aplicativo identifica com
+segurança uma pasta espelhada e a conta dela. Capacidade da Lixeira nas raízes
+reais. O DIST-01 da `0.1.0` em máquina limpa continua pendente e independe
+desta etapa.
+
+**Validação.** Revisão dos links relativos e âncoras entre SPEC, PRD,
+roadmap e instruções do projeto. Não houve mudança de código, então pytest e
+Ruff não foram executados para este lote. O projeto não tem CI nem deploy, e
+nada foi publicado além do push da branch.
