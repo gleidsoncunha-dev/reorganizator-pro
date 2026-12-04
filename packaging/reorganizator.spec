@@ -31,11 +31,11 @@ from reorganizator import __version__  # noqa: E402
 NOME = "Reorganizator Pro"
 PASTA = "Reorganizator Pro"
 
-# Módulos que escrevem fora do catálogo. Ficam fora do pacote da 0.1.0.
+# Laboratório de migração com arquivos fictícios. Fica fora do pacote. As
+# primitivas de disco de migration_windows entram, porque o executor da 0.2 as usa.
 SEM_MIGRACAO = [
     "reorganizator.planning.migration",
     "reorganizator.planning.migration_lab",
-    "reorganizator.planning.migration_windows",
 ]
 # Ferramentas de build presentes no ambiente de empacotamento, sem uso em execução.
 FERRAMENTAS = ["setuptools", "_distutils_hack", "distutils", "pkg_resources", "packaging"]

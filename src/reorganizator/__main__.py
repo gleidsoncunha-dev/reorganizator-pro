@@ -183,6 +183,7 @@ def _parser():
         "--saida", type=Path, help="Arquivo novo em pasta local protegida"
     )
     _roots_parser(commands)
+    _execution_parser(commands)
     if lab_available():
         _lab_parser(commands)
     return parser
@@ -223,6 +224,59 @@ def _roots_parser(commands):
     )
     declare.add_argument("id", type=int)
     declare.add_argument("--sincronizada", choices=("sim", "nao"), required=True)
+
+
+def _execution_parser(commands):
+    execution = commands.add_parser(
+        "execucao", help="Executar planos aprovados em raízes autorizadas"
+    )
+    actions = execution.add_subparsers(dest="acao_execucao", required=True)
+    for name, text in (
+        ("previa", "Revalidar o plano e mostrar o lote, sem escrever"),
+        ("executar", "Executar o lote confirmado pelo código da prévia"),
+    ):
+        batch = actions.add_parser(name, help=text)
+        batch.add_argument("plano", type=int, help="ID do plano")
+        batch.add_argument("--operacoes", type=_ids, help="IDs separados por vírgula")
+        batch.add_argument(
+            "--limite", type=int, default=500, help="Operações por lote (até 5000)"
+        )
+        if name == "executar":
+            batch.add_argument("--confirmar", required=True, help="Código da prévia")
+            batch.add_argument(
+                "--sem-envios-pendentes",
+                action="store_true",
+                help="Confirma que o cliente do Drive não tem envios pendentes",
+            )
+    resume = actions.add_parser("retomar", help="Recuperar e continuar um lote")
+    resume.add_argument("execucao")
+    resume.add_argument("--sem-envios-pendentes", action="store_true")
+    cancel = actions.add_parser(
+        "cancelar", help="Encerrar um lote sem executar o resto"
+    )
+    cancel.add_argument("execucao")
+    recovery = actions.add_parser(
+        "recuperar", help="Conferir tentativas interrompidas, sem mover nada"
+    )
+    recovery.add_argument("execucao", nargs="?")
+    reverse = actions.add_parser("reverter", help="Desfazer as escritas de um lote")
+    reverse.add_argument("execucao")
+    reverse.add_argument("--entradas", help="IDs do journal separados por vírgula")
+    reverse.add_argument("--confirmar", help="Código da prévia da reversão")
+    state = actions.add_parser("situacao", help="Situação de um lote ou dos lotes")
+    state.add_argument("execucao", nargs="?")
+    state.add_argument("--plano", type=int)
+    journal = actions.add_parser("journal", help="Consultar o journal de um lote")
+    journal.add_argument("execucao")
+    journal.add_argument("--apos", type=int, default=0)
+    sync = actions.add_parser(
+        "conferir-sincronizacao", help="Registrar o que o operador viu no site do Drive"
+    )
+    sync.add_argument("execucao")
+    sync.add_argument(
+        "--resultado", choices=("confirmada", "divergente"), required=True
+    )
+    sync.add_argument("--ate", type=int, help="Último seq conferido do journal")
 
 
 def lab_available():
@@ -403,6 +457,63 @@ def _roots_report(db, args):
     )
 
 
+def _execution_report(db, args):
+    from . import execution
+
+    action = args.acao_execucao
+    if action == "previa":
+        return execution.preview(db, args.plano, args.operacoes, limit=args.limite)
+    if action == "executar":
+        return execution.execute(
+            db,
+            args.plano,
+            args.operacoes,
+            confirm=args.confirmar,
+            operator=_operator(),
+            limit=args.limite,
+            no_pending_uploads=args.sem_envios_pendentes,
+        )
+    if action == "retomar":
+        return execution.resume(
+            db,
+            args.execucao,
+            operator=_operator(),
+            no_pending_uploads=args.sem_envios_pendentes,
+        )
+    if action == "cancelar":
+        return execution.cancel(db, args.execucao)
+    if action == "recuperar":
+        return execution.recover(db, args.execucao)
+    if action == "reverter":
+        entries = args.entradas.split(",") if args.entradas else None
+        return execution.reverse(
+            db, args.execucao, entries, confirm=args.confirmar, operator=_operator()
+        )
+    if action == "situacao":
+        if args.execucao:
+            return execution.status(db, args.execucao)
+        return {"execucoes": execution.list_executions(db, args.plano)}
+    if action == "journal":
+        return execution.journal(db, args.execucao, after=args.apos)
+    return execution.confirm_sync(
+        db, args.execucao, result=args.resultado, through=args.ate, operator=_operator()
+    )
+
+
+def _execution_failed(action, result):
+    """Código de saída 1 quando o lote deixou algo para o operador resolver."""
+    if action in ("executar", "retomar"):
+        return bool(result["problemas"] or result["tentativas_em_aberto"])
+    if action == "reverter" and "confirmacao" in result and result.get("itens"):
+        return any(
+            item.get("estado") not in (None, "confirmada", "recuperada")
+            for item in result["itens"]
+        )
+    if action == "recuperar":
+        return any(item["estado"] == "intervencao" for item in result["itens"])
+    return False
+
+
 def _migration_report(args):
     from .planning import migration
     from .planning.migration_lab import prepare_lab
@@ -474,6 +585,13 @@ def main():
                 sys.stdout.reconfigure(encoding="utf-8")
                 write_report(_roots_report(db, args), sys.stdout, "json")
                 return 0
+            if args.comando == "execucao":
+                if args.formato != "json":
+                    raise ValueError("Os comandos de execução respondem em JSON.")
+                sys.stdout.reconfigure(encoding="utf-8")
+                result = _execution_report(db, args)
+                write_report(result, sys.stdout, "json")
+                return int(_execution_failed(args.acao_execucao, result))
             if args.comando in PLANNING:
                 if args.formato != "json":
                     raise ValueError("Os comandos de simulação respondem em JSON.")
@@ -508,11 +626,16 @@ def main():
         )
         return 1
     except KeyboardInterrupt:
-        message = (
-            "Operação interrompida. Use laboratorio-migracao recuperar."
-            if args.comando == "laboratorio-migracao"
-            else "Operação interrompida. Use retomar se houver uma varredura pendente."
-        )
+        if args.comando == "laboratorio-migracao":
+            message = "Operação interrompida. Use laboratorio-migracao recuperar."
+        elif args.comando == "execucao":
+            message = (
+                "Lote interrompido. Use execucao recuperar e depois execucao retomar."
+            )
+        else:
+            message = (
+                "Operação interrompida. Use retomar se houver uma varredura pendente."
+            )
         print(message, file=sys.stderr)
         return 130
     return 0

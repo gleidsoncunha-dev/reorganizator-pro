@@ -449,3 +449,88 @@ registrada nem autorizada. O projeto segue sem CI ou deploy.
 `criar_pasta` e `mover_arquivo`, journal, recuperação, reversão, trava por raiz
 e lotes de até 500 operações, chamando `check_execution` para origem e
 destino.
+
+## Etapa 9 · incremento 2 · executor de pastas e arquivos · 3 de dezembro de 2026
+
+- **Executor.** `execution.py` executa planos aprovados nas raízes
+  autorizadas, com `criar_pasta` e `mover_arquivo`. As pastas a criar não são
+  linhas do plano: saem das dependências das operações aprovadas do lote e
+  entram antes dos movimentos, das mais rasas para as mais profundas. Uma
+  operação cuja pasta falhou fica bloqueada com `dependencia_falhou`. Pastas de
+  operações `diretorio` continuam fora (`mover_pasta_indisponivel`) até o
+  incremento 3.
+- **Prévia e código.** `preview` revalida o plano, confere as duas raízes no
+  disco (`check_execution`) e mostra contagens por tipo, bytes, riscos de
+  sincronização, bloqueadas por motivo e o código de confirmação do lote.
+  `execute` recalcula tudo e só começa se o código conferir. Lote padrão de 500
+  operações aprovadas, configurável até 5.000. As pastas a criar acompanham as
+  operações e não entram nessa conta.
+- **Antes de cada escrita** (SPEC §8.4): dependências concluídas, autorização
+  ainda vigente no catálogo, aprovação igual à do lote, origem com a mesma
+  impressão digital aberta sem compartilhar exclusão, caminho real igual ao
+  conferido, destino livre e origem e destino no mesmo volume. A raiz é
+  ancorada pela identidade em cada abertura de pasta. Arquivo aberto por outro
+  programa fica `arquivo_em_uso`. O código original do Windows passou a ser
+  guardado nas exceções de `windows.py` para isso.
+- **Journal.** Migração 011 com `executions`, `execution_items`, `journal` e
+  `execution_sync_checks`. O `journal` generaliza o do laboratório para os seis
+  tipos, com caminhos absolutos, identidades das pastas e impressões digitais
+  antes e depois. Intenção e confirmação são COMMITs separados com
+  `synchronous = EXTRA`. Uma pasta que já existia vira `ja_existia` e nunca é
+  removida na reversão.
+- **Manifesto.** Gravado com `fsync` em `execucoes\<lote>.json`, na pasta
+  protegida do catálogo, antes da primeira escrita. O lote é recusado se o
+  catálogo estiver dentro de uma das raízes.
+- **Trava por raiz.** Arquivo `travas\raiz-<id>.lock` aberto sem
+  compartilhamento enquanto o lote, a retomada, a recuperação, o cancelamento
+  ou a reversão rodam. O Windows libera a trava se o processo morrer. Um lote
+  `em_andamento` sem trava é um lote interrompido, e nenhum outro começa nas
+  mesmas raízes até ele ser retomado ou cancelado.
+- **Recuperação e retomada.** `recover` confere as tentativas em aberto sem
+  escrever: destino com a mesma identidade e origem ausente vira `recuperada`;
+  origem com a mesma identidade vira `nao_executada` e o item volta à fila; o
+  resto fica em `intervencao`. Difere do laboratório num ponto: origem intacta
+  com destino ocupado por outro item também é `nao_executada`, porque o índice
+  do arquivo é único no volume. `resume` recupera e continua do primeiro item
+  pendente. `control`, chamado entre operações, pausa ou cancela depois da
+  chamada em curso.
+- **Reversão** por lote ou por entradas, com prévia e código: arquivos voltam
+  pelo mesmo caminho seguro, da última escrita para a primeira, e pastas
+  criadas pelo lote saem só se estiverem vazias. A exclusão da pasta usa a
+  marcação de exclusão no próprio handle, que o NTFS recusa se houver filho
+  (`pasta_nao_vazia`).
+- **Drive espelhado.** Lote numa raiz espelhada exige confirmar que não há
+  envios pendentes; o journal fica com sincronização `pendente` até
+  `conferir-sincronizacao`. Movimento entre contas do Drive fica bloqueado e
+  sair ou entrar no espelho aparece como risco `atravessa_sincronizacao`.
+  Itens nativos já ficam fora do plano desde o inventário. O executor recusa de
+  novo pela extensão.
+- **CLI.** `execucao previa | executar | retomar | cancelar | recuperar |
+  reverter | situacao | journal | conferir-sincronizacao`. A interface fica
+  para o incremento 7.
+- **Empacotamento.** `planning.migration_windows` saiu da lista de exclusões
+  do PyInstaller, porque o executor usa as primitivas de disco dele. O
+  laboratório continua fora. O verificador de instalação passou a conferir a
+  migração 011.
+
+**Versão.** `0.2.0.dev2`.
+
+**Validação.** 131 testes aprovados, 10 novos em `tests/test_execution.py`:
+ordem e profundidade das pastas, árvore final igual à proposta e reversão até a
+árvore original; renomear na mesma pasta, subir para a pasta-mãe e descer para
+uma subpasta nova; código errado, raiz sem autorização, trava ocupada e
+revogação no meio do lote; origem alterada, arquivo aberto e destino ocupado
+injetados entre a aprovação e a escrita, sem journal nem escrita; pasta
+ocupada por arquivo bloqueando os dependentes; interrupção depois e antes da
+renomeação, recuperação e retomada sem repetir movimento; pausa, cancelamento
+e lote seguinte só com os movimentos restantes; espelho com envios pendentes e
+conferência da nuvem; destino fora do espelho e em outra conta; CLI com
+reversão que preserva pastas que receberam arquivos. Ruff aprovou lint e
+formatação. Medição local em NTFS nesta estação: 480 arquivos em 527
+pastas novas (1.007 itens) levaram 0,5 s de prévia, 32 s de execução (cerca de
+32 ms por item) e 31 s de reversão. Quase todo o tempo é COMMIT durável do
+journal. A medição dos 5.000 itens do EXE-01 fica para a homologação.
+
+**Próximo passo.** Incremento 3: `mover_pasta`, com enumeração da subárvore
+comparada à última varredura e bloqueio por ponto de nova análise, ramo
+excluído ou acesso incerto.

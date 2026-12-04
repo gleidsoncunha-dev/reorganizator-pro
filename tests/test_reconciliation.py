@@ -144,6 +144,13 @@ def test_older_catalogs_do_not_gain_listing_evidence_and_sources_must_match(tmp_
         base = start_scan(db, root)
         resume_scan(db, base)
         # Reconstitui a estrutura anterior à migração, com as observações já gravadas.
+        for table in (
+            "execution_sync_checks",
+            "execution_items",
+            "journal",
+            "executions",
+        ):
+            db.execute(f"DROP TABLE {table}")
         db.execute("ALTER TABLE scan_runs DROP COLUMN root_profile")
         db.execute("ALTER TABLE scan_runs DROP COLUMN root_id")
         db.execute("DROP TABLE root_authorizations")

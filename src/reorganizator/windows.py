@@ -58,10 +58,14 @@ def local_path(value):
 def _error_from_windows(error, *, strict_missing=False):
     code = error.winerror
     if code in (2, 3) or (not strict_missing and code in (15, 21, 53, 55, 64, 1167)):
-        return FileNotFoundError(errno.ENOENT, "Caminho indisponível.")
-    if code == 5:
-        return PermissionError(errno.EACCES, "Acesso negado.")
-    return OSError(errno.EIO, "Falha no acesso aos metadados do Windows.")
+        result = FileNotFoundError(errno.ENOENT, "Caminho indisponível.")
+    elif code == 5:
+        result = PermissionError(errno.EACCES, "Acesso negado.")
+    else:
+        result = OSError(errno.EIO, "Falha no acesso aos metadados do Windows.")
+    # O executor registra o código original, por exemplo 32 para arquivo em uso.
+    result.windows_code = code
+    return result
 
 
 @contextmanager
