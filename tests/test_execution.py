@@ -1,3 +1,4 @@
+import _winapi
 import json
 import os
 import subprocess
@@ -106,7 +107,11 @@ def test_executes_folders_then_moves_and_reverses_the_batch(tmp_path):
         targets = _targets(db, plan_id)
 
         shown = execution.preview(db, plan_id)
-        assert shown["operacoes"] == {"criar_pasta": FOLDERS, "mover_arquivo": 3}
+        assert shown["operacoes"] == {
+            "criar_pasta": FOLDERS,
+            "mover_pasta": 0,
+            "mover_arquivo": 3,
+        }
         assert shown["bytes"] == 7 and shown["bloqueadas"] == {}
         assert shown["riscos"] == {} and not shown["exige_sem_envios_pendentes"]
         kinds = [item["tipo"] for item in shown["itens"]]
@@ -175,7 +180,11 @@ def test_renames_in_place_moves_up_and_into_a_new_subfolder(tmp_path):
         source, plan_id, _ = _prepare(db, tmp_path, adjust=adjust)
         before = _tree(source)
         shown = execution.preview(db, plan_id)
-        assert shown["operacoes"] == {"criar_pasta": 1, "mover_arquivo": 3}
+        assert shown["operacoes"] == {
+            "criar_pasta": 1,
+            "mover_pasta": 0,
+            "mover_arquivo": 3,
+        }
         result = execution.execute(
             db, plan_id, confirm=shown["confirmacao"], operator="ana"
         )
@@ -346,7 +355,11 @@ def test_pause_resume_and_cancel(tmp_path):
 
         # As pastas já existem: o lote seguinte só move os arquivos.
         rest = execution.preview(db, plan_id)
-        assert rest["operacoes"] == {"criar_pasta": 0, "mover_arquivo": 3}
+        assert rest["operacoes"] == {
+            "criar_pasta": 0,
+            "mover_pasta": 0,
+            "mover_arquivo": 3,
+        }
         result = execution.execute(
             db, plan_id, confirm=rest["confirmacao"], operator="ana"
         )
@@ -472,3 +485,280 @@ def test_cli_executes_and_reversal_keeps_folders_that_received_files(tmp_path):
     assert (folder / "novo.txt").exists()
     for origin, body in FILES.items():
         assert (source / origin).read_bytes() == body
+
+
+# mover_pasta ---------------------------------------------------------------------
+
+FOLDER = "00041 - ALFA/FISCAL"
+FOLDER_TARGET = "01 - CLIENTES/00041 - ALFA/FISCAL"
+NESTED = {"00041 - ALFA/FISCAL/2025/12-2025 - DAS.pdf": b"dd"}
+# Três arquivos diretos, um na subpasta 2025 e as pastas 2025 e vazia.
+CONTAINED = 6
+
+
+def _prepare_folder(db, tmp_path, *, setup=None):
+    source = tmp_path / "origem"
+    for path, body in {**FILES, **NESTED}.items():
+        item = source / path
+        item.parent.mkdir(parents=True, exist_ok=True)
+        item.write_bytes(body)
+    (source / FOLDER / "vazia").mkdir()
+    if setup is not None:
+        setup(source)
+    run_id = start_scan(db, source)
+    resume_scan(db, run_id)
+    register = _register(tmp_path, run_id)
+    classification_id = classify_inventory(
+        db, run_id, load_revision(register_path=register)
+    )["classificacao_id"]
+    # Só a pasta FISCAL tem destino: ela vai inteira, com todo o conteúdo.
+    db.execute(
+        "UPDATE suggestions SET target = NULL WHERE classification_id = ?",
+        (classification_id,),
+    )
+    db.execute(
+        """
+        UPDATE suggestions SET target = ?, state = 'alta'
+        WHERE classification_id = ? AND path = ?
+        """,
+        (FOLDER_TARGET, classification_id, FOLDER),
+    )
+    plan_id = simulation.create_plan(db, classification_id, kinds=("diretorio",))[
+        "plano_id"
+    ]
+    token = simulation.approve(db, plan_id, operator="ana")["revisao_plano"]
+    simulation.approve(db, plan_id, confirm=token, operator="ana")
+    root_id = db.execute(
+        "SELECT root_id FROM scan_runs WHERE id = ?", (run_id,)
+    ).fetchone()[0]
+    roots.authorize_execution(
+        db, root_id, recovery="backup_independente", operator="ana"
+    )
+    return source, plan_id
+
+
+def _moved(path):
+    return path.replace(FOLDER, FOLDER_TARGET, 1)
+
+
+def test_moves_a_whole_folder_and_reverses_it(tmp_path):
+    with open_catalog(tmp_path / "catalogo") as db:
+        source, plan_id = _prepare_folder(db, tmp_path)
+        before = _tree(source)
+
+        shown = execution.preview(db, plan_id)
+        assert shown["bloqueadas"] == {}
+        assert shown["operacoes"] == {
+            "criar_pasta": 2,
+            "mover_pasta": 1,
+            "mover_arquivo": 0,
+        }
+        assert shown["itens_nas_pastas_movidas"] == CONTAINED
+        assert shown["bytes"] == 9
+        folder = shown["itens"][-1]
+        assert folder["tipo"] == "mover_pasta"
+        assert folder["itens_contidos"] == CONTAINED
+        assert _tree(source) == before
+
+        result = execution.execute(
+            db, plan_id, confirm=shown["confirmacao"], operator="ana"
+        )
+        assert result["estado"] == "concluida" and result["problemas"] == []
+        assert result["itens"]["concluida"] == 3
+        assert not (source / FOLDER).exists()
+        assert (source / "00041 - ALFA").is_dir()
+        for path, body in {**FILES, **NESTED}.items():
+            assert (source / _moved(path)).read_bytes() == body
+        assert (source / FOLDER_TARGET / "vazia").is_dir()
+
+        manifest = json.loads(Path(result["manifesto"]).read_text(encoding="utf-8"))
+        assert manifest["itens"][-1]["itens_contidos"] == CONTAINED
+        assert manifest["itens"][-1]["impressao_digital"].startswith("subarvore:")
+        log = execution.journal(db, result["execucao"])["itens"]
+        assert [entry["tipo"] for entry in log] == ["criar_pasta"] * 2 + ["mover_pasta"]
+        with pytest.raises(ValueError, match="Nenhuma operação"):
+            _run(db, plan_id)
+
+        undo = execution.reverse(db, result["execucao"], operator="ana")
+        assert (undo["pastas_movidas"], undo["pastas"], undo["arquivos"]) == (1, 2, 0)
+        done = execution.reverse(
+            db, result["execucao"], confirm=undo["confirmacao"], operator="ana"
+        )
+        assert {item["estado"] for item in done["itens"]} == {"confirmada"}
+        assert _tree(source) == before
+
+
+def _junction(source):
+    outside = source.parent / "fora"
+    outside.mkdir()
+    _winapi.CreateJunction(str(outside), str(source / FOLDER / "atalho"))
+
+
+def _protected(source):
+    (source / FOLDER / "2025" / "senhas.txt").write_bytes(b"segredo")
+
+
+def _unlisted(source, db, held):
+    db.execute("DELETE FROM scan_listings WHERE path = ?", (f"{FOLDER}/2025",))
+
+
+def _added(source, db, held):
+    (source / FOLDER / "2025" / "novo.pdf").write_bytes(b"novo")
+
+
+def _changed(source, db, held):
+    with (source / next(iter(NESTED))).open("ab") as output:
+        output.write(b"!")
+
+
+def _removed(source, db, held):
+    (source / next(iter(NESTED))).unlink()
+
+
+@pytest.mark.parametrize(
+    ("setup", "tamper", "reason"),
+    [
+        (_protected, None, "ramo_excluido"),
+        (_junction, None, "ponto_reanalise_na_subarvore"),
+        (None, _unlisted, "acesso_incerto"),
+        (None, _added, "subarvore_alterada"),
+        (None, _changed, "subarvore_alterada"),
+        (None, _removed, "subarvore_alterada"),
+    ],
+)
+def test_subtree_that_differs_from_the_scan_blocks_the_folder(
+    tmp_path, setup, tamper, reason
+):
+    held = []
+    with open_catalog(tmp_path / "catalogo") as db:
+        source, plan_id = _prepare_folder(db, tmp_path, setup=setup)
+        try:
+            if tamper is not None:
+                tamper(source, db, held)
+            shown = execution.preview(db, plan_id)
+            assert shown["bloqueadas"] == {reason: 1}
+            assert shown["total"] == 0
+            with pytest.raises(ValueError, match="Nenhuma operação"):
+                execution.execute(
+                    db, plan_id, confirm=shown["confirmacao"], operator="ana"
+                )
+        finally:
+            for handle in held:
+                handle.close()
+        assert (source / FOLDER).is_dir()
+        assert not (source / "01 - CLIENTES").exists()
+        assert db.execute("SELECT count(*) FROM journal").fetchone()[0] == 0
+
+
+def test_subtree_change_during_the_batch_blocks_before_writing(tmp_path):
+    with open_catalog(tmp_path / "catalogo") as db:
+        source, plan_id = _prepare_folder(db, tmp_path)
+        result = _run(
+            db, plan_id, control=_counter(lambda _: _added(source, db, []), 3)
+        )
+        assert result["itens"]["concluida"] == 2
+        assert [item["motivo"] for item in result["problemas"]] == [
+            "subarvore_alterada"
+        ]
+        assert (source / FOLDER).is_dir()
+        log = execution.journal(db, result["execucao"])["itens"]
+        assert {entry["tipo"] for entry in log} == {"criar_pasta"}
+
+
+def test_open_file_inside_keeps_the_folder_in_place(tmp_path):
+    with open_catalog(tmp_path / "catalogo") as db:
+        source, plan_id = _prepare_folder(db, tmp_path)
+        before = _tree(source)
+        with (source / next(iter(NESTED))).open("rb"):
+            result = _run(db, plan_id)
+        assert [item["motivo"] for item in result["problemas"]] == ["pasta_em_uso"]
+        log = execution.journal(db, result["execucao"])["itens"]
+        assert (log[-1]["tipo"], log[-1]["estado"]) == ("mover_pasta", "nao_executada")
+        undo = execution.reverse(db, result["execucao"], operator="ana")
+        execution.reverse(
+            db, result["execucao"], confirm=undo["confirmacao"], operator="ana"
+        )
+        assert _tree(source) == before
+
+
+def test_folder_move_interruption_is_recovered_without_repeating(tmp_path, monkeypatch):
+    real = execution.rename_without_replacement
+
+    def crash_after(handle, destination, parent):
+        real(handle, destination, parent)
+        raise KeyboardInterrupt
+
+    def crash_before(*_):
+        raise KeyboardInterrupt
+
+    with open_catalog(tmp_path / "catalogo") as db:
+        source, plan_id = _prepare_folder(db, tmp_path)
+        shown = execution.preview(db, plan_id)
+
+        monkeypatch.setattr(execution, "rename_without_replacement", crash_before)
+        with pytest.raises(KeyboardInterrupt):
+            execution.execute(db, plan_id, confirm=shown["confirmacao"], operator="ana")
+        (batch,) = execution.list_executions(db, plan_id)
+        recovered = execution.recover(db, batch["execucao"])
+        assert [(item["tipo"], item["estado"]) for item in recovered["itens"]] == [
+            ("mover_pasta", "nao_executada")
+        ]
+        assert (source / FOLDER).is_dir()
+
+        monkeypatch.setattr(execution, "rename_without_replacement", crash_after)
+        with pytest.raises(KeyboardInterrupt):
+            execution.resume(db, batch["execucao"], operator="ana")
+        recovered = execution.recover(db, batch["execucao"])
+        assert [item["estado"] for item in recovered["itens"]] == ["recuperada"]
+
+        monkeypatch.setattr(execution, "rename_without_replacement", real)
+        result = execution.resume(db, batch["execucao"], operator="ana")
+        assert result["estado"] == "concluida"
+        assert result["itens"]["concluida"] == 3
+        assert not (source / FOLDER).exists()
+        for path, body in {**FILES, **NESTED}.items():
+            assert (source / _moved(path)).read_bytes() == body
+
+        # A reversão parte do estado recuperado.
+        undo = execution.reverse(db, batch["execucao"], operator="ana")
+        done = execution.reverse(
+            db, batch["execucao"], confirm=undo["confirmacao"], operator="ana"
+        )
+        assert {item["estado"] for item in done["itens"]} == {"confirmada"}
+        assert (source / FOLDER).is_dir()
+
+
+def test_reversal_keeps_a_folder_whose_subtree_changed(tmp_path):
+    with open_catalog(tmp_path / "catalogo") as db:
+        source, plan_id = _prepare_folder(db, tmp_path)
+        result = _run(db, plan_id)
+        late = source / FOLDER_TARGET / "2025" / "chegou depois.pdf"
+        late.write_bytes(b"novo")
+        undo = execution.reverse(db, result["execucao"], operator="ana")
+        done = execution.reverse(
+            db, result["execucao"], confirm=undo["confirmacao"], operator="ana"
+        )
+        codes = [(item["tipo"], item["codigo"]) for item in done["itens"]]
+        assert codes == [
+            ("mover_pasta", "subarvore_alterada"),
+            ("criar_pasta", "pasta_nao_vazia"),
+            ("criar_pasta", "pasta_nao_vazia"),
+        ]
+        assert late.exists() and not (source / FOLDER).exists()
+        assert execution.status(db, result["execucao"])["revertidas"] == 0
+
+
+def test_native_drive_item_inside_a_mirrored_folder_blocks_it(tmp_path, monkeypatch):
+    mirrors = [
+        {"caminho": tmp_path / "origem", "conta": "drive:111", "meu_drive": True}
+    ]
+    monkeypatch.setattr(roots, "drive_mirrors", lambda config_directory=None: mirrors)
+
+    def native(source):
+        (source / FOLDER / "2025" / "planilha.gsheet").write_text("{}")
+
+    with open_catalog(tmp_path / "catalogo") as db:
+        _, plan_id = _prepare_folder(db, tmp_path, setup=native)
+        shown = execution.preview(db, plan_id)
+        assert shown["bloqueadas"] == {"item_nativo_do_drive": 1}
+        assert shown["total"] == 0

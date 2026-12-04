@@ -1,7 +1,8 @@
 """Execução de planos aprovados em raízes autorizadas (SPEC §8).
 
-Este incremento executa ``criar_pasta`` e ``mover_arquivo``. As pastas a criar
-vêm das dependências das operações aprovadas do lote. Cada escrita segue o
+Executa ``criar_pasta``, ``mover_pasta`` e ``mover_arquivo``. As pastas a criar
+vêm das dependências das operações aprovadas do lote. Antes de mover uma pasta,
+o executor confere a subárvore inteira contra a última varredura. Cada escrita segue o
 modelo do laboratório: revalidação no disco, intenção gravada no journal com
 COMMIT durável, a ação pelo handle já conferido e a confirmação depois de
 reler a identidade. Uma interrupção deixa a intenção ``pendente``, e a
@@ -15,8 +16,9 @@ do catálogo, impede dois lotes ao mesmo tempo na mesma raiz.
 import json
 import os
 from contextlib import ExitStack, contextmanager
+from datetime import UTC
 from hashlib import sha256
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 import ntsecuritycon
@@ -27,9 +29,10 @@ import win32file
 from . import roots
 from .catalog import transaction
 from .classification.review import review_mark
-from .inventory import POLICY_VERSION
+from .inventory import POLICY_VERSION, protection_reason
 from .planning import simulation
 from .planning.migration_windows import (
+    RenameError,
     delete_empty_directory,
     is_absent,
     rename_without_replacement,
@@ -41,6 +44,8 @@ from .planning.paths import join
 from .windows import (
     DIRECTORY,
     NONLOCAL_ATTRIBUTES,
+    REPARSE_POINT,
+    UnsafePathError,
     create_private_directory,
     current_user_sid,
     directory_handle,
@@ -48,6 +53,7 @@ from .windows import (
     file_fingerprint,
     local_path,
     path_handle,
+    valid_component,
     windows_key,
 )
 
@@ -88,6 +94,8 @@ _WINDOWS_CODES = {
     145: "pasta_nao_vazia",
     183: "destino_ocupado",
 }
+_REPARSE_KINDS = frozenset({"juncao", "link_simbolico", "ponto_reanalise"})
+_MOVES = ("mover_pasta", "mover_arquivo")
 _ITEM_FIELDS = (
     "kind",
     "operation_id",
@@ -179,6 +187,131 @@ def _directory(path, anchor, access=0, *, share_final_write=False):
         require_local=True,
         share_final_write=share_final_write,
     )
+
+
+def _mirrored(db, root_ids):
+    marks = ", ".join("?" for _ in root_ids)
+    return bool(
+        db.execute(
+            f"""
+            SELECT 1 FROM roots WHERE id IN ({marks}) AND profile = 'drive_espelho'
+            """,
+            tuple(root_ids),
+        ).fetchone()
+    )
+
+
+# Subárvore de mover_pasta -------------------------------------------------------
+
+
+def _folder_metadata(info):
+    return f"{info[3].astimezone(UTC).isoformat()}:{info[0]}"
+
+
+def _catalog_subtree(db, run_id, relative, mirror):
+    """Subárvore da pasta na última varredura, por caminho relativo à pasta.
+
+    Recusa o que o executor não consegue conferir no disco: ponto de nova
+    análise, pasta cuja listagem falhou, arquivo sem impressão digital e, no
+    espelho, item nativo do Drive. Itens excluídos pela política não estão no
+    catálogo; a conferência no disco os encontra pelo nome.
+    """
+    prefix = relative + "/"
+    rows = db.execute(
+        """
+        SELECT i.path, i.kind, i.size, i.modified_at, i.attributes, i.fingerprint,
+               l.path IS NOT NULL AS listed
+        FROM items AS i
+        LEFT JOIN scan_listings AS l ON l.run_id = i.run_id AND l.path = i.path
+        WHERE i.run_id = ? AND (i.path = ? OR (i.path >= ? AND i.path < ?))
+        ORDER BY i.path
+        """,
+        # Em BINARY, "pasta/" <= descendente < "pasta0", porque "0" sucede "/".
+        (run_id, relative, prefix, relative + "0"),
+    ).fetchall()
+    if not rows or rows[0]["path"] != relative or rows[0]["kind"] != "diretorio":
+        raise Refused("origem_alterada")
+    entries, size = {}, 0
+    for row in rows:
+        name = row["path"][len(prefix) :] if row["path"] != relative else ""
+        if row["kind"] in _REPARSE_KINDS:
+            raise Refused("ponto_reanalise_na_subarvore")
+        if mirror and PurePosixPath(row["path"]).suffix.casefold() in NATIVE_DRIVE:
+            raise Refused("item_nativo_do_drive")
+        if row["kind"] == "diretorio":
+            if not row["listed"]:
+                raise Refused("acesso_incerto")
+            entries[name] = ("diretorio", f"{row['modified_at']}:{row['attributes']}")
+            continue
+        if not row["fingerprint"]:
+            raise Refused("identidade_nao_confirmada")
+        entries[name] = ("arquivo", row["fingerprint"])
+        size += row["size"] or 0
+    digest = sha256(
+        json.dumps(sorted(entries.items()), ensure_ascii=False).encode()
+    ).hexdigest()
+    return {
+        "entries": entries,
+        "fingerprint": f"subarvore:{digest}",
+        "items": len(entries) - 1,
+        "bytes": size,
+    }
+
+
+def _verify_subtree(folder, anchor, subtree, mirror):
+    """Enumera a pasta no disco e compara com a varredura, sem abrir conteúdo.
+
+    Contagem, nomes exatos, impressões digitais dos arquivos e metadados das
+    pastas precisam coincidir. Retorna a identidade da pasta.
+    """
+    expected = subtree["entries"]
+    identity, seen, pending = None, 0, [""]
+    try:
+        while pending:
+            relative = pending.pop()
+            path = folder.joinpath(*relative.split("/")) if relative else folder
+            with _directory(path, anchor) as (_, info):
+                if not relative:
+                    identity = directory_identity(info)
+                if expected.get(relative) != ("diretorio", _folder_metadata(info)):
+                    raise Refused("subarvore_alterada")
+                seen += 1
+                try:
+                    listing = list(win32file.FindFilesIterator(str(path / "*")))
+                except pywintypes.error:
+                    raise Refused("acesso_incerto") from None
+            for attributes, *_, name, _ in listing:
+                if name in (".", ".."):
+                    continue
+                directory = bool(attributes & DIRECTORY)
+                if protection_reason(name, directory=directory) or (
+                    mirror and name.casefold() in roots.DRIVE_TEMPORARY
+                ):
+                    raise Refused("ramo_excluido")
+                if attributes & REPARSE_POINT:
+                    raise Refused("ponto_reanalise_na_subarvore")
+                if not valid_component(name):
+                    raise Refused("subarvore_alterada")
+                child = f"{relative}/{name}" if relative else name
+                if directory:
+                    pending.append(child)
+                    continue
+                if expected.get(child, ("",))[0] != "arquivo":
+                    raise Refused("subarvore_alterada")
+                with path_handle(
+                    path / name, share_write=False, no_recall=True, strict_missing=True
+                ) as (handle, file_info):
+                    observed, _ = file_fingerprint(handle, file_info)
+                if observed != expected[child][1]:
+                    raise Refused("subarvore_alterada")
+                seen += 1
+    except UnsafePathError:
+        raise Refused("acesso_incerto") from None
+    except FileNotFoundError, NotADirectoryError:
+        raise Refused("subarvore_alterada") from None
+    if seen != len(expected):
+        raise Refused("subarvore_alterada")
+    return identity
 
 
 @contextmanager
@@ -326,6 +459,8 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
     elif all(mirrors) and source_root["conta_drive"] != destination_root["conta_drive"]:
         common = "entre_contas_do_drive"
     crossing = not same_root and mirrors[0] != mirrors[1]
+    source_anchor = _anchor(db, source_root["id"])
+    subtrees = {}
 
     eligible, blocked = [], []
     for row in rows:
@@ -345,9 +480,7 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
             reason = "sem_aprovacao_valida"
         elif row["state"] != "liberada":
             reason = "bloqueada_na_revalidacao"
-        elif row["kind"] != "arquivo":
-            reason = "mover_pasta_indisponivel"
-        elif (
+        elif row["kind"] == "arquivo" and (
             not row["item_fingerprint"]
             or row["source_token"] != (row["item_fingerprint"])
         ):
@@ -356,6 +489,23 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
             reason = "item_nativo_do_drive"
         else:
             reason = common
+        if reason is None and row["kind"] == "diretorio" and len(eligible) < limit:
+            # A pasta vai com todo o conteúdo: a subárvore inteira é conferida
+            # no catálogo e no disco já na prévia (SPEC §8.4). As que ficam fora
+            # do lote são conferidas no lote delas.
+            try:
+                subtree = _catalog_subtree(
+                    db, plan["inventory_id"], row["source"], any(mirrors)
+                )
+                _verify_subtree(
+                    local_path(join(plan["source_root"], row["source"])),
+                    source_anchor,
+                    subtree,
+                    any(mirrors),
+                )
+                subtrees[row["id"]] = subtree
+            except (OSError, ValueError) as error:
+                reason = _code(error, "acesso_incerto")
         if reason is None:
             eligible.append(row)
         else:
@@ -391,21 +541,26 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
                 else [],
             }
         )
-    for row in eligible:
+    # Ordem fixa da SPEC §8.3: pastas a criar, pastas movidas e arquivos.
+    for row in sorted(eligible, key=lambda row: row["kind"] != "diretorio"):
+        subtree = subtrees.get(row["id"])
         items.append(
             {
-                "kind": "mover_arquivo",
+                "kind": "mover_arquivo" if subtree is None else "mover_pasta",
                 "operation_id": row["id"],
                 "approval_id": row["approval_id"],
                 "operation_fingerprint": row["fingerprint"],
                 "source": join(plan["source_root"], row["source"]),
                 "destination": join(plan["destination_root"], row["target"]),
-                "source_fingerprint": row["item_fingerprint"],
-                "bytes": row["bytes"],
+                "source_fingerprint": row["item_fingerprint"]
+                if subtree is None
+                else subtree["fingerprint"],
+                "bytes": row["bytes"] if subtree is None else subtree["bytes"],
                 "dependencies": [
                     absolute_key(dependency)
                     for dependency in json.loads(row["dependencies"])
                 ],
+                "contained": None if subtree is None else subtree["items"],
             }
         )
 
@@ -425,7 +580,7 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
     reasons = {}
     for _, reason in blocked:
         reasons[reason] = reasons.get(reason, 0) + 1
-    moves = [item for item in items if item["kind"] == "mover_arquivo"]
+    moves = [item for item in items if item["kind"] in _MOVES]
     preview = {
         "plano_id": plan_id,
         "revisao_plano": fingerprint[:TOKEN_LENGTH],
@@ -433,11 +588,12 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
         "raiz_origem": _root_view(source_root),
         "raiz_destino": _root_view(destination_root),
         "operacoes": {
-            "criar_pasta": len(items) - len(moves),
-            "mover_arquivo": len(moves),
+            kind: sum(1 for item in items if item["kind"] == kind)
+            for kind in ("criar_pasta", *_MOVES)
         },
         "total": len(items),
         "bytes": sum(item["bytes"] or 0 for item in moves),
+        "itens_nas_pastas_movidas": sum(item.get("contained") or 0 for item in items),
         "arquivos_sem_tamanho": sum(1 for item in moves if item["bytes"] is None),
         "riscos": {"atravessa_sincronizacao": len(moves)} if crossing else {},
         "bloqueadas": reasons,
@@ -454,13 +610,16 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
 
 
 def _item_view(item):
-    return {
+    view = {
         "tipo": item["kind"],
         "operacao": item["operation_id"],
         "origem": item["source"],
         "destino": item["destination"],
         "bytes": item["bytes"],
     }
+    if item["kind"] == "mover_pasta":
+        view["itens_contidos"] = item["contained"]
+    return view
 
 
 def _context(db, plan_id):
@@ -517,6 +676,11 @@ def _write_manifest(
                 "destino": item["destination"],
                 "bytes": item["bytes"],
                 "impressao_digital": item["source_fingerprint"],
+                **(
+                    {"itens_contidos": item["contained"]}
+                    if item["kind"] == "mover_pasta"
+                    else {}
+                ),
             }
             for position, item in enumerate(items, 1)
         ],
@@ -645,6 +809,25 @@ def _folder_identity(path):
         return directory_identity(info)
 
 
+def _recover_folder_move(entry, anchors):
+    source, destination = local_path(entry["source"]), local_path(entry["destination"])
+    with _directory(source.parent, anchors[0]) as (_, info):
+        if directory_identity(info) != entry["source_parent_identity"]:
+            raise Refused("pasta_mudou")
+    with _directory(destination.parent, anchors[1]) as (_, info):
+        if directory_identity(info) != entry["destination_parent_identity"]:
+            raise Refused("pasta_mudou")
+    # A identidade da pasta não muda com a renomeação e é única no volume.
+    expected = entry["source_fingerprint"]
+    if is_absent(source):
+        if not is_absent(destination) and _folder_identity(destination) == expected:
+            return "recuperada", expected
+        return "intervencao", None
+    if _folder_identity(source) == expected:
+        return "nao_executada", None
+    return "intervencao", None
+
+
 def _recover_folder(entry, anchors):
     folder = local_path(entry["destination"])
     with _directory(folder.parent, anchors[1]) as (_, info):
@@ -670,6 +853,8 @@ def _recover_entry(db, execution, entry, *, error=None):
         anchors = _anchors(db, execution, entry)
         if entry["kind"] == "criar_pasta":
             state, fingerprint = _recover_folder(entry, anchors)
+        elif entry["kind"] == "mover_pasta":
+            state, fingerprint = _recover_folder_move(entry, anchors)
         else:
             state, fingerprint = _recover_file(entry, anchors)
     except (OSError, ValueError) as failure:
@@ -815,6 +1000,106 @@ def _move(db, execution, spec, operator):
         return _failed(db, execution, entry_id, error)
 
 
+def _move_folder(db, execution, spec, operator):
+    """Renomeia a pasta pelo handle, sem substituir, depois de conferir a subárvore.
+
+    A subárvore é enumerada antes de abrir a pasta com DELETE: enquanto esse
+    handle existir, nenhuma abertura sem FILE_SHARE_DELETE passa pela pasta.
+    Depois, o handle impede renomear ou excluir a própria pasta até o fim, e a
+    data de modificação conferida de novo revela filhos diretos que mudaram.
+    """
+    entry_id = uuid4().hex
+    source = local_path(spec["source"])
+    destination = local_path(spec["destination"])
+    try:
+        with _directory(source.parent, spec["anchors"][0]) as (_, info):
+            source_parent = directory_identity(info)
+        identity = _verify_subtree(
+            source, spec["anchors"][0], spec["subtree"], spec["mirror"]
+        )
+        if spec["expected"] is not None and identity != spec["expected"]:
+            raise Refused("origem_alterada")
+        with (
+            _directory(
+                destination.parent,
+                spec["anchors"][1],
+                ntsecuritycon.FILE_ADD_SUBDIRECTORY | win32con.SYNCHRONIZE,
+                share_final_write=True,
+            ) as (destination_handle, destination_info),
+            path_handle(
+                source,
+                win32con.DELETE,
+                share_write=False,
+                no_recall=True,
+                strict_missing=True,
+            ) as (handle, folder_info),
+        ):
+            verify_name(handle, source)
+            if (
+                not folder_info[0] & DIRECTORY
+                or folder_info[0] & NONLOCAL_ATTRIBUTES
+                or directory_identity(folder_info) != identity
+                or spec["subtree"]["entries"][""][1] != _folder_metadata(folder_info)
+            ):
+                raise Refused("origem_alterada")
+            if folder_info[4] != destination_info[4]:
+                raise Refused("volumes_diferentes")
+            if not is_absent(destination):
+                raise Refused("destino_ocupado")
+            destination_parent = directory_identity(destination_info)
+            with transaction(db):
+                spec["recheck"]()
+                _intent(
+                    db,
+                    entry_id,
+                    execution,
+                    spec["position"],
+                    "mover_pasta",
+                    spec["action"],
+                    operator,
+                    reverses=spec.get("reverses"),
+                    operation_id=spec["operation_id"],
+                    approval_id=spec["approval_id"],
+                    source=str(source),
+                    destination=str(destination),
+                    source_parent=source_parent,
+                    destination_parent=destination_parent,
+                    source_fingerprint=identity,
+                )
+            # O primeiro COMMIT é durável. Uma falha abaixo preserva a intenção.
+            verify_directory(destination_handle, destination.parent, destination_parent)
+            try:
+                rename_without_replacement(handle, destination, destination_handle)
+            except RenameError as error:
+                # As permissões já foram conferidas ao abrir com DELETE e
+                # FILE_ADD_SUBDIRECTORY. Aqui, acesso negado é o NTFS recusando
+                # renomear pasta com arquivo aberto dentro.
+                if error.windows_code == 5:
+                    raise Refused("pasta_em_uso") from None
+                raise
+            verify_name(handle, destination)
+            moved = directory_identity(win32file.GetFileInformationByHandle(handle))
+            if moved != identity or not is_absent(source):
+                raise Refused("integridade_nao_confirmada")
+            with transaction(db):
+                return _finish(db, entry_id, "confirmada", fingerprint=moved)
+    except (OSError, ValueError) as error:
+        return _failed(db, execution, entry_id, error)
+
+
+def _operation_subtree(db, execution, operation_id):
+    """Subárvore esperada da pasta, pela varredura do plano do lote."""
+    row = db.execute(
+        """
+        SELECT o.source, p.inventory_id FROM operations AS o
+        JOIN plans AS p ON p.id = o.plan_id WHERE o.id = ?
+        """,
+        (operation_id,),
+    ).fetchone()
+    mirror = _mirrored(db, _execution_roots(execution))
+    return _catalog_subtree(db, row["inventory_id"], row["source"], mirror), mirror
+
+
 def _remove_folder(db, execution, entry, operator, recheck):
     """Reverte uma pasta criada pelo lote, só se ela estiver vazia."""
     entry_id = uuid4().hex
@@ -901,7 +1186,7 @@ def _blocking(db, execution, item, folders):
             return "dependencia_falhou"
     if not all(roots.authorized_now(db, root) for root in _execution_roots(execution)):
         return "raiz_sem_autorizacao"
-    if item["kind"] == "mover_arquivo" and not _approval_current(db, item):
+    if item["kind"] in _MOVES and not _approval_current(db, item):
         return "aprovacao_mudou"
     return None
 
@@ -929,8 +1214,41 @@ def _step(db, execution, item, folders, operator):
         if found is not None:
             raise Refused(found)
 
+    anchors = (
+        _anchor(db, execution["source_root_id"]),
+        _anchor(db, execution["destination_root_id"]),
+    )
     if item["kind"] == "criar_pasta":
         result = _create_folder(db, execution, item, operator, recheck)
+    elif item["kind"] == "mover_pasta":
+        try:
+            with transaction(db, write=False):
+                subtree, mirror = _operation_subtree(
+                    db, execution, item["operation_id"]
+                )
+        except Refused as error:
+            subtree, mirror = {"fingerprint": error.code}, False
+        if subtree["fingerprint"] != item["source_fingerprint"]:
+            result = {"id": None, "codigo": "origem_alterada"}
+        else:
+            result = _move_folder(
+                db,
+                execution,
+                {
+                    "position": item["position"],
+                    "action": "executar",
+                    "operation_id": item["operation_id"],
+                    "approval_id": item["approval_id"],
+                    "source": item["source"],
+                    "destination": item["destination"],
+                    "subtree": subtree,
+                    "mirror": mirror,
+                    "expected": None,
+                    "anchors": anchors,
+                    "recheck": recheck,
+                },
+                operator,
+            )
     else:
         result = _move(
             db,
@@ -943,10 +1261,7 @@ def _step(db, execution, item, folders, operator):
                 "source": item["source"],
                 "destination": item["destination"],
                 "expected": item["source_fingerprint"],
-                "anchors": (
-                    _anchor(db, execution["source_root_id"]),
-                    _anchor(db, execution["destination_root_id"]),
-                ),
+                "anchors": anchors,
                 "recheck": recheck,
             },
             operator,
@@ -1233,7 +1548,7 @@ def _reversible(db, execution_id, entry_ids=None):
         SELECT * FROM journal
         WHERE execution_id = ? AND action = 'executar'
           AND state IN ('confirmada', 'recuperada')
-          AND kind IN ('criar_pasta', 'mover_arquivo')
+          AND kind IN ('criar_pasta', 'mover_pasta', 'mover_arquivo')
         ORDER BY seq DESC
         """,
         (execution_id,),
@@ -1251,7 +1566,8 @@ def _reversible(db, execution_id, entry_ids=None):
 def reverse(db, execution_id, entry_ids=None, *, confirm=None, operator):
     """Desfaz o lote, da última escrita para a primeira.
 
-    Arquivos voltam ao lugar de origem e pastas criadas pelo lote saem só se
+    Arquivos e pastas movidas voltam ao lugar de origem, as pastas só se a
+    subárvore continuar igual à varredura. Pastas criadas pelo lote saem só se
     estiverem vazias. Pastas que já existiam nunca são removidas.
     """
     operator = _operator(operator)
@@ -1278,6 +1594,7 @@ def reverse(db, execution_id, entry_ids=None, *, confirm=None, operator):
         "execucao": execution_id,
         "confirmacao": code,
         "arquivos": sum(1 for e in entries if e["kind"] == "mover_arquivo"),
+        "pastas_movidas": sum(1 for e in entries if e["kind"] == "mover_pasta"),
         "pastas": sum(1 for e in entries if e["kind"] == "criar_pasta"),
     }
     if confirm is None:
@@ -1314,10 +1631,47 @@ def reverse(db, execution_id, entry_ids=None, *, confirm=None, operator):
                 ):
                     raise Refused("raiz_sem_autorizacao")
 
+            anchors = _anchors(db, execution, {**entry, "action": "reverter"})
             if entry["kind"] == "criar_pasta":
                 result = _remove_folder(db, execution, entry, operator, recheck)
+            elif entry["kind"] == "mover_pasta":
+                # A pasta volta só se a subárvore continuar igual à varredura.
+                try:
+                    with transaction(db, write=False):
+                        subtree, mirror = _operation_subtree(
+                            db, execution, entry["operation_id"]
+                        )
+                except Refused as error:
+                    results.append(
+                        {
+                            "entrada": entry["id"],
+                            "tipo": entry["kind"],
+                            "id": None,
+                            "estado": "bloqueada",
+                            "codigo": error.code,
+                        }
+                    )
+                    continue
+                result = _move_folder(
+                    db,
+                    execution,
+                    {
+                        "position": entry["position"],
+                        "action": "reverter",
+                        "reverses": entry["id"],
+                        "operation_id": entry["operation_id"],
+                        "approval_id": entry["approval_id"],
+                        "source": entry["destination"],
+                        "destination": entry["source"],
+                        "subtree": subtree,
+                        "mirror": mirror,
+                        "expected": entry["destination_fingerprint"],
+                        "anchors": anchors,
+                        "recheck": recheck,
+                    },
+                    operator,
+                )
             else:
-                anchors = _anchors(db, execution, {**entry, "action": "reverter"})
                 result = _move(
                     db,
                     execution,

@@ -534,3 +534,67 @@ journal. A medição dos 5.000 itens do EXE-01 fica para a homologação.
 **Próximo passo.** Incremento 3: `mover_pasta`, com enumeração da subárvore
 comparada à última varredura e bloqueio por ponto de nova análise, ramo
 excluído ou acesso incerto.
+
+## Etapa 9 · incremento 3 · mover_pasta · 4 de dezembro de 2026
+
+- **Executor.** `execution.py` passou a executar `mover_pasta`. Operações
+  `diretorio` aprovadas entram no lote depois das pastas a criar e antes dos
+  arquivos, como manda a SPEC §8.3. O motivo `mover_pasta_indisponivel` deixou
+  de existir. Não houve migração: o journal da 011 já aceitava o tipo.
+- **Subárvore no catálogo.** `_catalog_subtree` lê a pasta e os descendentes na
+  varredura do plano. Recusa ponto de nova análise
+  (`ponto_reanalise_na_subarvore`), pasta cuja listagem falhou
+  (`acesso_incerto`), arquivo sem impressão digital, inclusive atalhos `.lnk` e
+  `.url` (`identidade_nao_confirmada`), e, no espelho, item nativo do Drive
+  (`item_nativo_do_drive`). A impressão digital da subárvore entra no código de
+  confirmação e no manifesto, com a contagem de itens contidos.
+- **Subárvore no disco.** `_verify_subtree` enumera a pasta ancorada na raiz,
+  sem abrir conteúdo, e compara nomes exatos, contagem, impressão digital de
+  cada arquivo e data e atributos de cada pasta. Nome da política de exclusões,
+  ou temporária do Drive no espelho, vira `ramo_excluido`. Qualquer outra
+  diferença vira `subarvore_alterada`. A conferência roda na prévia e de novo
+  imediatamente antes da escrita.
+- **Escrita.** A pasta é aberta com `DELETE` depois da enumeração, porque esse
+  handle impede outras aberturas sem `FILE_SHARE_DELETE` dentro dela. Com ele
+  aberto, o executor confere identidade, data e atributos da pasta, destino
+  livre e mesmo volume, grava a intenção e renomeia pelo handle, sem
+  substituição, no pai de destino aberto com `FILE_ADD_SUBDIRECTORY`. O journal
+  guarda a identidade da pasta. Ela não muda com a renomeação. O NTFS recusa
+  renomear uma pasta que tem arquivo aberto dentro, e o executor registra isso
+  como `pasta_em_uso`, sem mover nada.
+- **Recuperação e reversão.** A recuperação compara a identidade da pasta nos
+  dois caminhos, como faz com arquivos. A reversão devolve a pasta só se a
+  subárvore continuar igual à varredura. Se algo chegou depois, a pasta fica no
+  destino, e as pastas criadas que a contêm ficam com `pasta_nao_vazia`.
+- **Prévia.** `operacoes` mostra sempre os três tipos. `itens_nas_pastas_movidas`
+  soma o conteúdo, cada item `mover_pasta` traz `itens_contidos`, e `bytes`
+  inclui o conteúdo das pastas. A reversão mostra `pastas_movidas`.
+- **Risco residual.** Um filho que mudar entre a enumeração e a renomeação, em
+  nível abaixo dos filhos diretos, vai junto com a pasta. Nada é substituído
+  nem apagado, mas a conferência de transferência (incremento 5) é a evidência
+  depois do lote.
+
+**Versão.** `0.2.0.dev3`.
+
+**Validação.** 143 testes aprovados, 12 deles novos em `tests/test_execution.py`:
+pasta inteira movida com subpasta vazia e reversão até a árvore original; prévia
+bloqueada por ramo excluído, junção, listagem ausente, arquivo acrescentado,
+alterado ou removido numa subpasta; mudança na subárvore entre a criação das
+pastas e o movimento, sem journal do movimento; arquivo aberto dentro
+(`pasta_em_uso`); interrupção antes e depois da renomeação, recuperação,
+retomada sem repetir e reversão do estado recuperado; reversão recusada depois
+de um arquivo novo; item nativo numa pasta do espelho. A suíte completa rodou
+como usuário comum (`runas /trustlevel:0x20000`), porque os dois testes de ACL
+do inventário não valem na sessão elevada. Ruff aprovou lint e formatação.
+Medição local em NTFS: pasta com 2.046 itens (2.001 arquivos em 42 pastas)
+levou 0,3 s de prévia, 0,6 s de execução, com duas enumerações, e 0,3 s de
+reversão.
+
+**Limitações.** Uma pasta só chega ao plano por sugestão de classificação com
+tipo `diretorio`. Se a pasta e os arquivos dela estiverem no mesmo plano, todos
+ficam com `movimento_encadeado`, mesmo depois de rejeitar um dos lados. A
+escolha direta de "mover esta pasta inteira" pelo operador fica para o
+incremento 7, junto com a interface.
+
+**Próximo passo.** Incremento 4: exclusão para a Lixeira, restauração e
+sugestões de exclusão (EXE-03).
