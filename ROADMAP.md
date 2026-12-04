@@ -13,7 +13,7 @@
 | 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
 | 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. Itens só na nuvem, referências nativas, atalho do Drive e queda da conexão verificados em `0.1.0.dev13`. O atalho do Drive é indistinguível de um arquivo pelo Windows. Encerramento do cliente no meio da varredura e comparação entre sessões do cliente em `0.1.0.dev14`. Movimentação de itens só na nuvem, nativos e atalhos fica para a liberação da migração, fora da `0.1.0`. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Instalador `0.1.0rc1` com conferência de componentes e licenças e smoke aprovado na estação de desenvolvimento. Máquina limpa pendente. |
-| 9 Execução em pastas reais | Raízes de execução, plano executável com criação de pastas, movimento de arquivos e pastas, transferência entre volumes, exclusão para a Lixeira, reversão, recuperação e conferência de transferência, na CLI e na interface. | EXE-01 a EXE-07 em árvores fictícias e na pasta de teste do espelho do Drive. DIST-01 repetido com a `0.2.0`. | Especificada na versão documental 0.2. Implementação não iniciada. |
+| 9 Execução em pastas reais | Raízes de execução, plano executável com criação de pastas, movimento de arquivos e pastas, transferência entre volumes, exclusão para a Lixeira, reversão, recuperação e conferência de transferência, na CLI e na interface. | EXE-01 a EXE-07 em árvores fictícias e na pasta de teste do espelho do Drive. DIST-01 repetido com a `0.2.0`. | Especificada na versão documental 0.2. Incrementos 1 a 5 implementados em `0.2.0.dev5` (CLI). Faltam transferência entre volumes, interface e homologação no espelho. |
 
 A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco. A execução em pastas reais é o marco `0.2.0` (etapa 9).
 
@@ -598,3 +598,176 @@ incremento 7, junto com a interface.
 
 **Próximo passo.** Incremento 4: exclusão para a Lixeira, restauração e
 sugestões de exclusão (EXE-03).
+
+## Etapa 9 · incremento 4 · exclusão pela Lixeira · 4 de dezembro de 2026
+
+- **Lixeira.** `recycle.py` envia um arquivo ou uma pasta vazia à Lixeira pelo
+  `IFileOperation` do Windows, chamado por ctypes, com `FOFX_RECYCLEONDELETE` e
+  `FOFX_EARLYFAILURE`. O receptor de progresso também é ctypes, porque o
+  pywin32 não registra a interface. Imediatamente antes da exclusão, ele cancela
+  se o Windows indicar que não vai reciclar o item (sem
+  `TSF_DELETE_RECYCLE_IF_POSSIBLE`) e roda a última conferência do executor. O
+  item recusado fica no lugar. O receptor devolve a entrada `$R` criada, e o
+  índice `$I` é lido para conferir o caminho original. Nada é excluído
+  definitivamente.
+- **Capacidade.** Antes do envio, o executor lê no registro do usuário a
+  configuração da Lixeira do volume (`BitBucket\Volume`). Lixeira desligada vira
+  `lixeira_desativada`, e item maior que o máximo vira `maior_que_a_lixeira`. As
+  duas conferências rodam na prévia e de novo antes da escrita.
+- **Migração 012.** Cria `deletions`, `deletion_conflicts` e
+  `deletion_reviews`. Acrescenta a impressão digital das exclusões em `plans` e
+  a exclusão e a aprovação dela em `execution_items` e no `journal`. O journal
+  também ganhou a coluna `recycle_entry`. Na exclusão, o destino é a pasta da
+  Lixeira do usuário no volume, e a identidade do pai é a da raiz do volume.
+- **Sugestões.** `planning/deletions.py` sugere resíduos pelos padrões da
+  revisão de regras do plano, cópias exatas pelo SHA-256 já calculado em
+  `duplicidades --calcular-hash` e pastas cujo conteúdo conhecido sai inteiro
+  com as demais operações e exclusões, das mais fundas para as mais rasas. A
+  cópia exata só é sugerida dentro do mesmo cliente. Fica a que o plano
+  organiza e, depois dela, a mais rasa. O operador também marca itens com
+  motivo escrito. Sugerir nunca aprova.
+- **Revalidação e aprovação.** Cada exclusão tem conflitos, situação e
+  impressão digital próprios, recalculados junto com o plano sem mudar a
+  revisão das movimentações. Bloqueiam: item com movimento ou dentro de pasta
+  movida, pasta que recebe itens do plano, conteúdo que permanece, item da
+  política de exclusões, cópia não confirmada, alterada ou também excluída, e
+  resíduo que não casa mais com o padrão. A aprovação é separada da das
+  movimentações, com a lista, os bytes e a contagem por motivo, e um código
+  `revisao_exclusoes`. Rejeitar uma exclusão revalida as demais.
+- **Executor.** As exclusões aprovadas entram no lote depois dos movimentos:
+  arquivos primeiro e depois pastas, das mais fundas para as mais rasas. Uma
+  seleção só de operações não leva exclusões. Antes da intenção e de novo
+  dentro do receptor, o executor confere a identidade do item e, na cópia
+  exata, a cópia mantida onde ela estiver agora, inclusive no destino já
+  movido pelo lote. A pasta só vai se a enumeração a encontrar vazia
+  (`pasta_nao_vazia`). Se um filho chegar entre a enumeração e o envio, a
+  entrada fica em `intervencao` com `pasta_recebeu_filho`. No espelho, a prévia
+  mostra o risco `exclusao_no_espelho`.
+- **Recuperação e reversão.** Origem intacta vira `nao_executada`. Origem
+  ausente com a entrada achada na Lixeira, pelo journal ou pelo índice, vira
+  `recuperada`. A reversão restaura renomeando a entrada pelo handle, sem
+  substituir, só se a entrada continuar com a mesma identidade, o índice
+  apontar para o caminho original, a pasta de origem for a mesma e o caminho
+  estiver livre. Depois apaga o índice `$I`, que não guarda conteúdo. Entrada
+  que saiu da Lixeira fica `lixeira_esvaziada`, e a prévia da reversão avisa.
+- **CLI.** `exclusoes sugerir | marcar | listar | aprovar | rejeitar` e
+  `--exclusoes` em `execucao previa` e `execucao executar`. O verificador de
+  instalação passou a conferir a migração 012. A interface fica para o
+  incremento 7.
+
+**Versão.** `0.2.0.dev4`.
+
+**Validação.** 155 testes aprovados, 12 deles novos em
+`tests/test_deletions.py`: sugestão de resíduo, cópia exata e três pastas que
+esvaziam, sem duplicar ao repetir; aprovação separada, código errado, seleção
+só de movimentações e rejeição que bloqueia as pastas da cópia; marcação com
+motivo; lote com exclusões depois dos movimentos, entradas no journal e índice
+conferido, e restauração até a árvore original sem deixar entrada nem índice;
+pasta que recebe um filho antes do envio; capacidade menor que o item, Lixeira
+desligada e recusa do Windows na hora, com o item no lugar; item alterado
+dentro do receptor do shell; cópia mantida alterada no destino; restauração
+recusada depois de a entrada sair da Lixeira; interrupção antes e depois do
+envio, recuperação, retomada e reversão; CLI completa. Os testes usam a
+Lixeira real do usuário com arquivos fictícios e apagam ao final as entradas
+que criaram, conferindo antes que o índice aponta para a pasta temporária do
+teste. A suíte completa rodou como usuário comum
+(`runas /trustlevel:0x20000`). Ruff aprovou lint e formatação.
+
+**Limitações.** A recusa do Windows para um item grande demais para a Lixeira
+foi testada simulando a recusa. O caso real, num volume com Lixeira pequena,
+ainda não foi reproduzido. A configuração de capacidade do registro é
+conferida antes e cobre o caso comum. `origem_ja_transferida` fica bloqueada
+com `conferencia_indisponivel` até a conferência de transferência do
+incremento 5.
+
+**Próximo passo.** Incremento 5: conferência de transferência (EXE-06).
+
+## Etapa 9 · incremento 5 · conferência de transferência · 4 de dezembro de 2026
+
+- **Módulo.** `transfer.py` compara duas varreduras encerradas do catálogo e
+  grava o resultado. É somente leitura: o disco só é consultado por metadados
+  e, para o SHA-256, pela leitura do conteúdo com `verified_file`, que recusa
+  arquivo cuja impressão digital mudou depois da varredura.
+- **Entre duas pastas.** `conferencia pastas ORIGEM DESTINO` varre as duas
+  agora e confere (`conferencia varreduras` usa duas varreduras já
+  encerradas). Os arquivos são emparelhados pelo caminho relativo, sem
+  diferenciar caixa. Para o que não emparelhar, a busca é por tamanho e SHA-256
+  em qualquer lugar do destino, o que acha itens renomeados ou reorganizados.
+  "Presente igual" exige o SHA-256 igual dos dois lados. Tamanho diferente
+  basta para "presente com conteúdo diferente". Pastas com conteúdo são
+  conferidas pelos arquivos. Só a pasta vazia aparece como item. Arquivos do
+  destino que nenhum item da origem reivindicou ficam "só no destino". Origem
+  e destino não podem estar uma dentro da outra.
+- **Depois de um lote.** `conferencia lote EXECUCAO` varre de novo as raízes do
+  plano e confere cada escrita confirmada e não revertida do journal. O arquivo
+  movido precisa estar no destino com a mesma identidade estável (a data de
+  alteração de metadados muda com a renomeação) ou, sem ela, com o mesmo
+  SHA-256 que a varredura do plano calculou. A origem precisa ter sumido. A
+  pasta movida confere a pasta e cada arquivo da subárvore da varredura do
+  plano. As exclusões conferem a ausência na origem e a entrada da Lixeira
+  gravada no journal. Itens que continuam diretamente nas pastas de onde o
+  lote tirou algo ficam como "ficou para trás", com o motivo
+  `sem_operacao_no_plano`, `operacao_nao_executada` ou `operacao_revertida`.
+  A conferência recusa lote com tentativa `pendente` e varredura iniciada
+  antes da última escrita.
+- **Resultados.** Além das quatro classes da SPEC §8.8 (presente igual,
+  presente com conteúdo diferente, ausente no destino e só no destino), a
+  conferência usa `ficou_para_tras`, `origem_ainda_presente`, `na_lixeira` e
+  `nao_conferido`. Decisão: quando falta evidência (orçamento de leitura,
+  arquivo sem conteúdo local, alterado depois da varredura, listagem que falhou
+  ou varredura parcial), o item fica `nao_conferido`, com o motivo, em vez de
+  ser contado como igual ou ausente. A conferência só é `completa` com as duas
+  varreduras completas e nenhum item não conferido. A ausência só é afirmada
+  quando a pasta mãe foi listada.
+- **Hash.** Orçamento padrão de 4 GiB e 5.000 arquivos lidos por conferência,
+  ajustável por `--limite-bytes` e `--limite-arquivos`. O hash fica em
+  `file_hashes` e é reaproveitado por outra varredura do mesmo arquivo sem
+  alteração, pela impressão digital, que inclui o volume, o índice do arquivo,
+  as datas e o tamanho.
+- **Migração 013.** Cria `transfer_checks` e `transfer_check_items` e o índice
+  `hashes_by_fingerprint`. O verificador de instalação passou a conferir a 013.
+- **Consulta e exportação.** `conferencia resumo | itens | listar | exportar`.
+  A exportação em CSV, JSON ou XLSX usa a mesma gravação protegida do plano,
+  agora separada em `_output_path` e `_write_private`, fora das raízes
+  conferidas, com nomes protegidos ocultos e fórmulas neutralizadas. A CLI sai
+  com código 1 quando a conferência acusa problema ou fica incompleta.
+- **Origem já transferida.** `exclusoes transferidas PLANO --conferencia ID`
+  sugere `excluir_arquivo` com o motivo `origem_ja_transferida` para os
+  arquivos presentes iguais por SHA-256 de uma conferência entre pastas cuja
+  origem fica na raiz de origem do plano, com a mesma impressão digital da
+  varredura do plano. A conferência de lote não sustenta exclusão. A
+  revalidação confere no disco a cópia do destino com a impressão digital da
+  conferência (`destino_alterado`, `destino_ausente`, `destino_inacessivel`) e
+  bloqueia cópia dentro do plano (`destino_no_plano`, `destino_excluido`) ou
+  conferência que não confirma mais (`conferencia_nao_confirmada`,
+  `conferencia_desatualizada`). Uma cópia alterada só volta a valer com nova
+  conferência. O executor repete a conferência da cópia antes da intenção e
+  dentro do receptor da Lixeira, como faz com a cópia mantida. A prévia e o
+  manifesto mostram `destino_conferido`. A aprovação continua separada.
+
+**Versão.** `0.2.0.dev5`.
+
+**Validação.** 165 testes aprovados com a suíte completa rodando como usuário comum (`runas /trustlevel:0x20000`). Ruff aprovou lint e formatação. Os 10 testes
+novos de `tests/test_transfer.py` cobrem os casos do EXE-06: cópia manual
+incompleta, arquivo renomeado no destino, mesmo nome e mesmo tamanho com
+conteúdo diferente, tamanho diferente, pasta vazia ausente e arquivo só no
+destino, com fotografia de origem e destino antes e depois (INV-02); sem
+orçamento, nenhum item vira igual e o hash é reaproveitado numa nova
+varredura; destino alterado depois da varredura fica não conferido; pastas
+sobrepostas recusadas; lote conferido por identidade, pastas criadas e
+arquivo fora do plano como "ficou para trás"; destino apagado e destino com o
+mesmo tamanho e outro conteúdo depois do lote; exclusão da origem já
+transferida aprovada à parte e enviada à Lixeira, bloqueada quando a cópia
+muda e recusada pelo executor quando a cópia muda depois da prévia;
+conferência de lote recusada como base de exclusão; CLI com consulta e
+exportação nos três formatos. A fotografia ignora o bit `0x10000000`, que o
+Windows tira da pasta vazia na primeira enumeração, inclusive a do próprio
+`os.walk` do teste.
+
+**Limitações.** "Ficou para trás" olha só os filhos diretos das pastas de onde
+o lote tirou itens. A conferência de lote não lista "só no destino", porque o
+destino costuma ter conteúdo anterior. Itens sem conteúdo comparável (atalhos,
+referências nativas do Drive e pontos de nova análise) só emparelham pelo
+caminho e, sem ele, contam como ausentes. A interface fica para o incremento 7.
+
+**Próximo passo.** Incremento 6: transferência entre volumes (EXE-07).

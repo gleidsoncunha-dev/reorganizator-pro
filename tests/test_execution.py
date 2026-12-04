@@ -111,6 +111,8 @@ def test_executes_folders_then_moves_and_reverses_the_batch(tmp_path):
             "criar_pasta": FOLDERS,
             "mover_pasta": 0,
             "mover_arquivo": 3,
+            "excluir_arquivo": 0,
+            "excluir_pasta_vazia": 0,
         }
         assert shown["bytes"] == 7 and shown["bloqueadas"] == {}
         assert shown["riscos"] == {} and not shown["exige_sem_envios_pendentes"]
@@ -184,6 +186,8 @@ def test_renames_in_place_moves_up_and_into_a_new_subfolder(tmp_path):
             "criar_pasta": 1,
             "mover_pasta": 0,
             "mover_arquivo": 3,
+            "excluir_arquivo": 0,
+            "excluir_pasta_vazia": 0,
         }
         result = execution.execute(
             db, plan_id, confirm=shown["confirmacao"], operator="ana"
@@ -359,6 +363,8 @@ def test_pause_resume_and_cancel(tmp_path):
             "criar_pasta": 0,
             "mover_pasta": 0,
             "mover_arquivo": 3,
+            "excluir_arquivo": 0,
+            "excluir_pasta_vazia": 0,
         }
         result = execution.execute(
             db, plan_id, confirm=rest["confirmacao"], operator="ana"
@@ -552,6 +558,8 @@ def test_moves_a_whole_folder_and_reverses_it(tmp_path):
             "criar_pasta": 2,
             "mover_pasta": 1,
             "mover_arquivo": 0,
+            "excluir_arquivo": 0,
+            "excluir_pasta_vazia": 0,
         }
         assert shown["itens_nas_pastas_movidas"] == CONTAINED
         assert shown["bytes"] == 9

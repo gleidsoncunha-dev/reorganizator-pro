@@ -1,8 +1,11 @@
 """Execução de planos aprovados em raízes autorizadas (SPEC §8).
 
-Executa ``criar_pasta``, ``mover_pasta`` e ``mover_arquivo``. As pastas a criar
-vêm das dependências das operações aprovadas do lote. Antes de mover uma pasta,
-o executor confere a subárvore inteira contra a última varredura. Cada escrita segue o
+Executa ``criar_pasta``, ``mover_pasta``, ``mover_arquivo``, ``excluir_arquivo``
+e ``excluir_pasta_vazia``. As pastas a criar vêm das dependências das operações
+aprovadas do lote. Antes de mover uma pasta, o executor confere a subárvore
+inteira contra a última varredura. As exclusões, aprovadas à parte, vão sempre
+para a Lixeira do Windows e só contam como feitas quando a origem sumiu e a
+entrada da Lixeira existe com a mesma identidade. Cada escrita segue o
 modelo do laboratório: revalidação no disco, intenção gravada no journal com
 COMMIT durável, a ação pelo handle já conferido e a confirmação depois de
 reler a identidade. Uma interrupção deixa a intenção ``pendente``, e a
@@ -26,7 +29,7 @@ import pywintypes
 import win32con
 import win32file
 
-from . import roots
+from . import recycle, roots
 from .catalog import transaction
 from .classification.review import review_mark
 from .inventory import POLICY_VERSION, protection_reason
@@ -96,6 +99,8 @@ _WINDOWS_CODES = {
 }
 _REPARSE_KINDS = frozenset({"juncao", "link_simbolico", "ponto_reanalise"})
 _MOVES = ("mover_pasta", "mover_arquivo")
+_DELETES = ("excluir_arquivo", "excluir_pasta_vazia")
+_KINDS = ("criar_pasta", *_MOVES, *_DELETES)
 _ITEM_FIELDS = (
     "kind",
     "operation_id",
@@ -106,6 +111,8 @@ _ITEM_FIELDS = (
     "source_fingerprint",
     "bytes",
     "dependencies",
+    "deletion_id",
+    "deletion_approval_id",
 )
 
 
@@ -410,6 +417,112 @@ def _executed(db, operation_id):
     ).fetchone()
 
 
+def _deleted(db, deletion_id):
+    return db.execute(
+        """
+        SELECT 1 FROM journal AS j
+        WHERE j.deletion_id = ? AND j.action = 'executar'
+          AND j.state IN ('confirmada', 'recuperada')
+          AND NOT EXISTS (
+              SELECT 1 FROM journal AS r
+              WHERE r.reverses = j.id AND r.state IN ('confirmada', 'recuperada')
+          )
+        """,
+        (deletion_id,),
+    ).fetchone()
+
+
+_DELETION_CANDIDATES = """
+    SELECT d.id, d.path, d.kind, d.reason, d.kept, d.evidence, d.bytes, d.state,
+           d.fingerprint, d.source_token, i.fingerprint AS item_fingerprint,
+           r.id AS approval_id, r.action AS review_action,
+           r.deletion_fingerprint AS reviewed_fingerprint
+    FROM deletions AS d
+    JOIN plans AS p ON p.id = d.plan_id
+    JOIN items AS i ON i.run_id = p.inventory_id AND i.path = d.path
+    LEFT JOIN deletion_reviews AS r ON r.id = (
+        SELECT max(id) FROM deletion_reviews WHERE deletion_id = d.id
+    )
+    WHERE d.plan_id = ?
+    ORDER BY d.id
+"""
+
+
+def _capacity_problem(path, size):
+    """Recusa antecipada pela configuração da Lixeira do volume (SPEC §8.5)."""
+    settings = recycle.capacity(path)
+    if not settings["ativa"]:
+        return "lixeira_desativada"
+    maximum = settings["maximo_bytes"]
+    if maximum is not None and (size or 0) > maximum:
+        return "maior_que_a_lixeira"
+    return None
+
+
+def _empty_folder_identity(folder, anchor):
+    """Identidade da pasta, conferida vazia por enumeração completa."""
+    try:
+        with _directory(folder, anchor) as (_, info):
+            identity = directory_identity(info)
+            try:
+                listing = win32file.FindFilesIterator(str(folder / "*"))
+                if any(entry[8] not in (".", "..") for entry in listing):
+                    raise Refused("pasta_nao_vazia")
+            except pywintypes.error:
+                raise Refused("acesso_incerto") from None
+    except UnsafePathError:
+        raise Refused("origem_alterada") from None
+    except NotADirectoryError:
+        raise Refused("origem_alterada") from None
+    return identity
+
+
+def _deletion_rows(db, plan, wanted, mirrors, source_anchor):
+    rows = db.execute(_DELETION_CANDIDATES, (plan["id"],)).fetchall()
+    if wanted is not None and wanted - {row["id"] for row in rows}:
+        raise ValueError("A seleção contém exclusões que não pertencem ao plano.")
+    eligible, blocked = [], []
+    for row in rows:
+        if wanted is not None and row["id"] not in wanted:
+            continue
+        approved = (
+            row["review_action"] == "aprovar"
+            and row["reviewed_fingerprint"] == row["fingerprint"]
+        )
+        executed = _deleted(db, row["id"])
+        if wanted is None and (executed or not approved):
+            continue
+        source = local_path(join(plan["source_root"], row["path"]))
+        identity = row["item_fingerprint"]
+        if executed:
+            reason = "ja_executada"
+        elif not approved:
+            reason = "sem_aprovacao_valida"
+        elif row["state"] != "liberada":
+            reason = "bloqueada_na_revalidacao"
+        elif row["kind"] == "excluir_arquivo" and (
+            not identity or row["source_token"] != identity
+        ):
+            reason = "identidade_nao_confirmada"
+        elif any(mirrors) and source.suffix.casefold() in NATIVE_DRIVE:
+            reason = "item_nativo_do_drive"
+        else:
+            reason = _capacity_problem(source, row["bytes"])
+        if reason is None and row["kind"] == "excluir_pasta_vazia":
+            # A pasta ainda tem conteúdo antes dos movimentos do lote; aqui só a
+            # identidade é fixada. O vazio é conferido na hora de excluir.
+            try:
+                with _directory(source, source_anchor) as (_, info):
+                    identity = directory_identity(info)
+            except (OSError, ValueError) as error:
+                reason = _code(error, "acesso_incerto")
+        if reason is None:
+            eligible.append((row, source, identity))
+        else:
+            blocked.append((row["id"], reason))
+    return eligible, blocked
+
+
 _CANDIDATES = """
     SELECT o.id, o.source, o.kind, o.target, o.bytes, o.source_token, o.dependencies,
            o.state, o.fingerprint, i.fingerprint AS item_fingerprint,
@@ -436,7 +549,9 @@ def _root_view(summary):
     }
 
 
-def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
+def _build(
+    db, plan_id, operation_ids, limit, source_root, destination_root, deletion_ids=None
+):
     """Monta o lote dentro da transação de escrita atual."""
     fingerprint = simulation._revalidate(db, plan_id)
     plan = simulation._plan(db, plan_id)
@@ -445,6 +560,9 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
     rows = db.execute(_CANDIDATES, (plan_id,)).fetchall()
     if wanted is not None and wanted - {row["id"] for row in rows}:
         raise ValueError("A seleção contém operações que não pertencem ao plano.")
+    if wanted is not None and deletion_ids is None:
+        # Uma seleção só de movimentações não leva exclusões junto.
+        deletion_ids = ()
 
     mirrors = [
         root["perfil"] == "drive_espelho" for root in (source_root, destination_root)
@@ -510,8 +628,17 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
             eligible.append(row)
         else:
             blocked.append((row["id"], reason))
-    remaining = max(0, len(eligible) - limit)
+    removals, removals_blocked = _deletion_rows(
+        db,
+        plan,
+        None if deletion_ids is None else set(deletion_ids),
+        mirrors,
+        source_anchor,
+    )
+    # As movimentações ocupam o lote primeiro; as exclusões vêm depois delas.
+    remaining = max(0, len(eligible) + len(removals) - limit)
     eligible = eligible[:limit]
+    removals = removals[: limit - len(eligible)]
 
     folders = {}
     for row in eligible:
@@ -539,6 +666,8 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
                 "dependencies": [absolute_key(parent)]
                 if parent and windows_key(parent) in folders
                 else [],
+                "deletion_id": None,
+                "deletion_approval_id": None,
             }
         )
     # Ordem fixa da SPEC §8.3: pastas a criar, pastas movidas e arquivos.
@@ -561,6 +690,40 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
                     for dependency in json.loads(row["dependencies"])
                 ],
                 "contained": None if subtree is None else subtree["items"],
+                "deletion_id": None,
+                "deletion_approval_id": None,
+            }
+        )
+    # Exclusões por último: arquivos e depois pastas, das mais fundas às mais rasas.
+    sid = current_user_sid()
+    for row, source, identity in sorted(
+        removals,
+        key=lambda entry: (
+            entry[0]["kind"] == "excluir_pasta_vazia",
+            -entry[0]["path"].count("/"),
+            entry[0]["path"],
+        ),
+    ):
+        items.append(
+            {
+                "kind": row["kind"],
+                "operation_id": None,
+                "approval_id": None,
+                "operation_fingerprint": row["fingerprint"],
+                "source": str(source),
+                "destination": str(recycle.bin_folder(source, sid)),
+                "source_fingerprint": identity,
+                "bytes": row["bytes"],
+                "dependencies": [],
+                "deletion_id": row["id"],
+                "deletion_approval_id": row["approval_id"],
+                "reason": row["reason"],
+                "kept": row["kept"],
+                "transferred": (
+                    json.loads(row["evidence"])["destino"]
+                    if row["reason"] == "origem_ja_transferida"
+                    else None
+                ),
             }
         )
 
@@ -569,18 +732,28 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
             [
                 plan_id,
                 fingerprint,
+                plan["deletion_fingerprint"],
                 source_root["id"],
                 destination_root["id"],
                 [[item[field] for field in _ITEM_FIELDS] for item in items],
                 blocked,
+                removals_blocked,
             ],
             ensure_ascii=False,
         ).encode()
     ).hexdigest()[:TOKEN_LENGTH]
     reasons = {}
-    for _, reason in blocked:
+    for _, reason in (*blocked, *removals_blocked):
         reasons[reason] = reasons.get(reason, 0) + 1
     moves = [item for item in items if item["kind"] in _MOVES]
+    removed = [item for item in items if item["kind"] in _DELETES]
+    risks = {"atravessa_sincronizacao": len(moves)} if crossing and moves else {}
+    if removed and mirrors[0]:
+        # No espelho, a exclusão local também manda o item à lixeira do Drive.
+        risks["exclusao_no_espelho"] = len(removed)
+    by_reason = {}
+    for item in removed:
+        by_reason[item["reason"]] = by_reason.get(item["reason"], 0) + 1
     preview = {
         "plano_id": plan_id,
         "revisao_plano": fingerprint[:TOKEN_LENGTH],
@@ -588,18 +761,32 @@ def _build(db, plan_id, operation_ids, limit, source_root, destination_root):
         "raiz_origem": _root_view(source_root),
         "raiz_destino": _root_view(destination_root),
         "operacoes": {
-            kind: sum(1 for item in items if item["kind"] == kind)
-            for kind in ("criar_pasta", *_MOVES)
+            kind: sum(1 for item in items if item["kind"] == kind) for kind in _KINDS
         },
         "total": len(items),
         "bytes": sum(item["bytes"] or 0 for item in moves),
         "itens_nas_pastas_movidas": sum(item.get("contained") or 0 for item in items),
         "arquivos_sem_tamanho": sum(1 for item in moves if item["bytes"] is None),
-        "riscos": {"atravessa_sincronizacao": len(moves)} if crossing else {},
+        # A SPEC §8.5 pede a lista e o volume do que vai para a Lixeira.
+        "lixeira": {
+            "arquivos": sum(1 for item in removed if item["kind"] == "excluir_arquivo"),
+            "pastas": sum(
+                1 for item in removed if item["kind"] == "excluir_pasta_vazia"
+            ),
+            "bytes": sum(item["bytes"] or 0 for item in removed),
+            "por_motivo": by_reason,
+            "itens": [_item_view(item) for item in removed[:50]],
+            "itens_omitidos": max(0, len(removed) - 50),
+        },
+        "riscos": risks,
         "bloqueadas": reasons,
         "operacoes_bloqueadas": [
             {"operacao": operation_id, "motivo": reason}
             for operation_id, reason in blocked[:50]
+        ],
+        "exclusoes_bloqueadas": [
+            {"exclusao": deletion_id, "motivo": reason}
+            for deletion_id, reason in removals_blocked[:50]
         ],
         "fora_do_lote": remaining,
         "exige_sem_envios_pendentes": any(mirrors),
@@ -619,6 +806,13 @@ def _item_view(item):
     }
     if item["kind"] == "mover_pasta":
         view["itens_contidos"] = item["contained"]
+    if item["kind"] in _DELETES:
+        view["exclusao"] = item["deletion_id"]
+        view["motivo"] = item["reason"]
+        if item["kept"] is not None:
+            view["copia_mantida"] = item["kept"]
+        if item.get("transferred") is not None:
+            view["destino_conferido"] = item["transferred"]
     return view
 
 
@@ -628,8 +822,12 @@ def _context(db, plan_id):
         return _plan_roots(db, plan)
 
 
-def preview(db, plan_id, operation_ids=None, *, limit=DEFAULT_BATCH):
-    """Revalida o plano e mostra o lote que seria executado, sem escrever."""
+def preview(db, plan_id, operation_ids=None, *, limit=DEFAULT_BATCH, deletion_ids=None):
+    """Revalida o plano e mostra o lote que seria executado, sem escrever.
+
+    Sem seleção, o lote reúne as movimentações e as exclusões aprovadas. Uma
+    seleção de operações sem ``deletion_ids`` deixa as exclusões de fora.
+    """
     _limit(limit)
     source_id, destination_id = _context(db, plan_id)
     with transaction(db, write=False):
@@ -638,7 +836,13 @@ def preview(db, plan_id, operation_ids=None, *, limit=DEFAULT_BATCH):
     destination_root = _checked(db, destination_id)
     with transaction(db):
         result, _, _ = _build(
-            db, plan_id, operation_ids, limit, source_root, destination_root
+            db,
+            plan_id,
+            operation_ids,
+            limit,
+            source_root,
+            destination_root,
+            deletion_ids,
         )
     return result
 
@@ -681,6 +885,16 @@ def _write_manifest(
                     if item["kind"] == "mover_pasta"
                     else {}
                 ),
+                **(
+                    {
+                        "exclusao": item["deletion_id"],
+                        "motivo": item["reason"],
+                        "copia_mantida": item["kept"],
+                        "destino_conferido": item.get("transferred"),
+                    }
+                    if item["kind"] in _DELETES
+                    else {}
+                ),
             }
             for position, item in enumerate(items, 1)
         ],
@@ -701,8 +915,9 @@ def _intent(db, entry_id, execution, position, kind, action, operator, **fields)
         INSERT INTO journal
             (id, execution_id, position, kind, action, reverses, operation_id,
              approval_id, source, destination, source_parent_identity,
-             destination_parent_identity, source_fingerprint, operator)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             destination_parent_identity, source_fingerprint, operator,
+             deletion_id, deletion_approval_id, recycle_entry)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             entry_id,
@@ -719,6 +934,9 @@ def _intent(db, entry_id, execution, position, kind, action, operator, **fields)
             fields["destination_parent"],
             fields.get("source_fingerprint"),
             operator,
+            fields.get("deletion_id"),
+            fields.get("deletion_approval_id"),
+            fields.get("recycle_entry"),
         ),
     )
     if action == "executar":
@@ -742,15 +960,16 @@ def _item_state(state, error):
     return "falhou", error
 
 
-def _finish(db, entry_id, state, *, fingerprint=None, error=None):
+def _finish(db, entry_id, state, *, fingerprint=None, error=None, entry=None):
     entry = db.execute(
         f"""
         UPDATE journal SET state = ?,
                destination_fingerprint = coalesce(?, destination_fingerprint),
+               recycle_entry = coalesce(?, recycle_entry),
                error_code = ?, checked_at = {_NOW}
         WHERE id = ? RETURNING execution_id, position, action
         """,
-        (state, fingerprint, error, entry_id),
+        (state, fingerprint, entry, error, entry_id),
     ).fetchone()
     if entry["action"] == "executar":
         item_state, reason = _item_state(state, error)
@@ -845,23 +1064,101 @@ def _recover_folder(entry, anchors):
     return "intervencao", None
 
 
+def _item_identity(path, folder):
+    """Identidade de arquivo ou pasta sem abrir conteúdo, inclusive na Lixeira."""
+    with path_handle(path, no_recall=True, strict_missing=True) as (handle, info):
+        if bool(info[0] & DIRECTORY) != folder or info[0] & NONLOCAL_ATTRIBUTES:
+            raise Refused("origem_alterada")
+        verify_name(handle, path)
+        if folder:
+            return directory_identity(info)
+        return file_fingerprint(handle, info)[0]
+
+
+def _same_item(observed, expected, folder):
+    if observed is None or expected is None:
+        return False
+    if folder:
+        return observed == expected
+    return stable_identity(observed) == stable_identity(expected)
+
+
+def _has_children(folder):
+    try:
+        listing = win32file.FindFilesIterator(str(folder / "*"))
+        return any(entry[8] not in (".", "..") for entry in listing)
+    except pywintypes.error:
+        return True
+
+
+def _recover_deletion(entry, anchors):
+    """Origem intacta: nada foi feito. Origem ausente: procura a entrada da Lixeira."""
+    source = local_path(entry["source"])
+    folder = entry["kind"] == "excluir_pasta_vazia"
+    expected = entry["source_fingerprint"]
+    with _directory(source.parent, anchors[0]) as (_, info):
+        if directory_identity(info) != entry["source_parent_identity"]:
+            raise Refused("pasta_mudou")
+    if not is_absent(source):
+        if _same_item(_item_identity(source, folder), expected, folder):
+            return "nao_executada", None, None
+        return "intervencao", None, None
+    if entry["recycle_entry"]:
+        candidates = [Path(entry["recycle_entry"])]
+    else:
+        candidates = recycle.find_entries(Path(entry["destination"]), source)
+    for candidate in candidates:
+        if is_absent(candidate):
+            continue
+        observed = _item_identity(candidate, folder)
+        if not _same_item(observed, expected, folder):
+            continue
+        if folder and _has_children(candidate):
+            # Um filho chegou entre a última conferência e o envio e foi junto.
+            return "intervencao", observed, str(candidate)
+        return "recuperada", observed, str(candidate)
+    return "intervencao", None, None
+
+
+def _recover_restore(entry):
+    """Restauração em aberto: a entrada da Lixeira ou o caminho original."""
+    folder = entry["kind"] == "excluir_pasta_vazia"
+    bin_entry, original = local_path(entry["source"]), local_path(entry["destination"])
+    expected = entry["source_fingerprint"]
+    if is_absent(bin_entry):
+        if not is_absent(original):
+            observed = _item_identity(original, folder)
+            if _same_item(observed, expected, folder):
+                return "recuperada", observed, None
+        return "intervencao", None, None
+    if _same_item(_item_identity(bin_entry, folder), expected, folder):
+        return "nao_executada", None, None
+    return "intervencao", None, None
+
+
 def _recover_entry(db, execution, entry, *, error=None):
     """Confere os dois lados de uma tentativa em aberto. Não move nada."""
     error = error or entry["error_code"]
-    state, fingerprint = "intervencao", None
+    state, fingerprint, bin_entry = "intervencao", None, None
     try:
         anchors = _anchors(db, execution, entry)
         if entry["kind"] == "criar_pasta":
             state, fingerprint = _recover_folder(entry, anchors)
         elif entry["kind"] == "mover_pasta":
             state, fingerprint = _recover_folder_move(entry, anchors)
+        elif entry["kind"] in _DELETES and entry["action"] == "executar":
+            state, fingerprint, bin_entry = _recover_deletion(entry, anchors)
+        elif entry["kind"] in _DELETES:
+            state, fingerprint, _ = _recover_restore(entry)
         else:
             state, fingerprint = _recover_file(entry, anchors)
     except (OSError, ValueError) as failure:
         error = error or _code(failure, "acesso_incerto")
     if state == "intervencao" and error is None:
         error = "estado_inconclusivo"
-    return _finish(db, entry["id"], state, fingerprint=fingerprint, error=error)
+    return _finish(
+        db, entry["id"], state, fingerprint=fingerprint, error=error, entry=bin_entry
+    )
 
 
 def _failed(db, execution, entry_id, error):
@@ -1087,6 +1384,212 @@ def _move_folder(db, execution, spec, operator):
         return _failed(db, execution, entry_id, error)
 
 
+def _deletion_identity(source, anchor, folder):
+    """Revalida a origem da exclusão no disco, ancorada na raiz."""
+    if folder:
+        return _empty_folder_identity(source, anchor)
+    with (
+        _directory(source.parent, anchor),
+        path_handle(source, share_write=False, no_recall=True, strict_missing=True) as (
+            handle,
+            info,
+        ),
+    ):
+        verify_name(handle, source)
+        return file_fingerprint(handle, info)[0]
+
+
+def _volume_identity(path):
+    with path_handle(Path(path.anchor)) as (_, info):
+        return directory_identity(info)
+
+
+def _recycle(db, execution, spec, operator):
+    """Envia à Lixeira um arquivo ou uma pasta vazia (SPEC §8.5).
+
+    A origem é conferida antes da intenção e de novo dentro do receptor do
+    ``IFileOperation``, imediatamente antes da exclusão. A exclusão só é
+    confirmada quando a origem sumiu e a entrada da Lixeira tem a mesma
+    identidade e o índice aponta para o caminho original.
+    """
+    entry_id = uuid4().hex
+    source = local_path(spec["source"])
+    folder = spec["kind"] == "excluir_pasta_vazia"
+    anchor = spec["anchor"]
+    try:
+        with _directory(source.parent, anchor) as (_, info):
+            source_parent = directory_identity(info)
+        observed = _deletion_identity(source, anchor, folder)
+        if observed != spec["expected"]:
+            raise Refused("origem_alterada")
+        problem = _capacity_problem(source, spec["bytes"])
+        if problem is not None:
+            raise Refused(problem)
+        if spec["kept"] is not None:
+            spec["kept"]()
+        destination = Path(spec["destination"])
+        with transaction(db):
+            spec["recheck"]()
+            _intent(
+                db,
+                entry_id,
+                execution,
+                spec["position"],
+                spec["kind"],
+                "executar",
+                operator,
+                deletion_id=spec["deletion_id"],
+                deletion_approval_id=spec["deletion_approval_id"],
+                source=str(source),
+                destination=str(destination),
+                source_parent=source_parent,
+                destination_parent=_volume_identity(source),
+                source_fingerprint=observed,
+            )
+
+        # O primeiro COMMIT é durável. Uma falha abaixo preserva a intenção.
+        def before_delete():
+            if _deletion_identity(source, anchor, folder) != observed:
+                raise Refused("origem_alterada")
+            if spec["kept"] is not None:
+                spec["kept"]()
+
+        try:
+            bin_entry = Path(recycle.send_to_recycle_bin(source, before_delete))
+        except recycle.RecycleRefused as error:
+            raise Refused(error.code) from None
+        moved = _item_identity(bin_entry, folder)
+        if (
+            not _same_item(moved, observed, folder)
+            or not is_absent(source)
+            or windows_key(
+                recycle.read_index(recycle.index_path(bin_entry))["original"]
+            )
+            != windows_key(str(source))
+        ):
+            raise Refused("integridade_nao_confirmada")
+        if folder and _has_children(bin_entry):
+            with transaction(db):
+                return _finish(
+                    db,
+                    entry_id,
+                    "intervencao",
+                    fingerprint=moved,
+                    error="pasta_recebeu_filho",
+                    entry=str(bin_entry),
+                )
+        with transaction(db):
+            return _finish(
+                db, entry_id, "confirmada", fingerprint=moved, entry=str(bin_entry)
+            )
+    except (OSError, ValueError) as error:
+        return _failed(db, execution, entry_id, error)
+
+
+def _restore(db, execution, entry, operator, recheck):
+    """Devolve ao caminho original o que o lote enviou à Lixeira.
+
+    Só restaura se a entrada ainda existir com a mesma identidade, o índice
+    apontar para o caminho original, a pasta de origem for a mesma e o caminho
+    estiver livre. A entrada volta pelo handle, sem substituir.
+    """
+    entry_id = uuid4().hex
+    folder = entry["kind"] == "excluir_pasta_vazia"
+    original = local_path(entry["source"])
+    anchor = _anchor(db, execution["source_root_id"])
+    try:
+        if not entry["recycle_entry"]:
+            raise Refused("lixeira_esvaziada")
+        bin_entry = local_path(entry["recycle_entry"])
+        try:
+            index = recycle.read_index(recycle.index_path(bin_entry))
+        except FileNotFoundError:
+            raise Refused("lixeira_esvaziada") from None
+        if is_absent(bin_entry):
+            raise Refused("lixeira_esvaziada")
+        if windows_key(index["original"]) != windows_key(str(original)):
+            raise Refused("entrada_da_lixeira_mudou")
+        with path_handle(bin_entry.parent) as (_, info):
+            bin_parent = directory_identity(info)
+        access = (
+            ntsecuritycon.FILE_ADD_SUBDIRECTORY
+            if folder
+            else ntsecuritycon.FILE_ADD_FILE
+        )
+        with (
+            _directory(
+                original.parent,
+                anchor,
+                access | win32con.SYNCHRONIZE,
+                share_final_write=True,
+            ) as (parent_handle, parent_info),
+            path_handle(
+                bin_entry,
+                win32con.DELETE,
+                share_write=False,
+                no_recall=True,
+                strict_missing=True,
+            ) as (handle, info),
+        ):
+            parent = directory_identity(parent_info)
+            if parent != entry["source_parent_identity"]:
+                raise Refused("pasta_mudou")
+            if bool(info[0] & DIRECTORY) != folder:
+                raise Refused("entrada_da_lixeira_mudou")
+            observed = (
+                directory_identity(info)
+                if folder
+                else file_fingerprint(handle, info)[0]
+            )
+            if not _same_item(observed, entry["destination_fingerprint"], folder):
+                raise Refused("entrada_da_lixeira_mudou")
+            if info[4] != parent_info[4]:
+                raise Refused("volumes_diferentes")
+            if not is_absent(original):
+                raise Refused("destino_ocupado")
+            with transaction(db):
+                recheck()
+                _intent(
+                    db,
+                    entry_id,
+                    execution,
+                    entry["position"],
+                    entry["kind"],
+                    "reverter",
+                    operator,
+                    reverses=entry["id"],
+                    deletion_id=entry["deletion_id"],
+                    deletion_approval_id=entry["deletion_approval_id"],
+                    source=str(bin_entry),
+                    destination=str(original),
+                    source_parent=bin_parent,
+                    destination_parent=parent,
+                    source_fingerprint=observed,
+                    recycle_entry=str(bin_entry),
+                )
+            # O primeiro COMMIT é durável. Uma falha abaixo preserva a intenção.
+            verify_directory(parent_handle, original.parent, parent)
+            rename_without_replacement(handle, original, parent_handle)
+            verify_name(handle, original)
+            info = win32file.GetFileInformationByHandle(handle)
+            restored = (
+                directory_identity(info)
+                if folder
+                else file_fingerprint(handle, info)[0]
+            )
+            if not _same_item(restored, observed, folder) or not is_absent(bin_entry):
+                raise Refused("integridade_nao_confirmada")
+        try:
+            recycle.discard_index(bin_entry, original)
+        except OSError, ValueError:
+            # O item já voltou. Um índice que sobrar não guarda conteúdo.
+            pass
+        with transaction(db):
+            return _finish(db, entry_id, "confirmada", fingerprint=restored)
+    except (OSError, ValueError) as error:
+        return _failed(db, execution, entry_id, error)
+
+
 def _operation_subtree(db, execution, operation_id):
     """Subárvore esperada da pasta, pela varredura do plano do lote."""
     row = db.execute(
@@ -1188,7 +1691,106 @@ def _blocking(db, execution, item, folders):
         return "raiz_sem_autorizacao"
     if item["kind"] in _MOVES and not _approval_current(db, item):
         return "aprovacao_mudou"
+    if item["kind"] in _DELETES and not _deletion_approval_current(db, item):
+        return "aprovacao_mudou"
     return None
+
+
+def _deletion_approval_current(db, item):
+    row = db.execute(
+        """
+        SELECT d.fingerprint, d.state, (
+            SELECT max(id) FROM deletion_reviews WHERE deletion_id = d.id
+        ) AS review_id
+        FROM deletions AS d WHERE d.id = ?
+        """,
+        (item["deletion_id"],),
+    ).fetchone()
+    return (
+        row is not None
+        and row["review_id"] == item["deletion_approval_id"]
+        and row["fingerprint"] == item["operation_fingerprint"]
+        and row["state"] == "liberada"
+    )
+
+
+def _kept_check(db, item):
+    """Conferência da cópia mantida de uma ``copia_exata``, onde ela estiver agora.
+
+    Se o plano já moveu a cópia mantida, ela é conferida no destino gravado no
+    journal; senão, na origem da varredura. Devolve uma função só de disco, que
+    o executor chama antes da intenção e de novo imediatamente antes da exclusão.
+    """
+    row = db.execute(
+        """
+        SELECT d.reason, d.kept, d.evidence, d.plan_id, p.source_root, i.fingerprint
+        FROM deletions AS d
+        JOIN plans AS p ON p.id = d.plan_id
+        LEFT JOIN items AS i ON i.run_id = p.inventory_id AND i.path = d.kept
+        WHERE d.id = ?
+        """,
+        (item["deletion_id"],),
+    ).fetchone()
+    if row["reason"] == "origem_ja_transferida":
+        return _transferred_check(json.loads(row["evidence"]))
+    if row["reason"] != "copia_exata":
+        return None
+    location, expected = None, row["fingerprint"]
+    moved = db.execute(
+        """
+        SELECT j.destination, j.destination_fingerprint FROM journal AS j
+        JOIN operations AS o ON o.id = j.operation_id
+        WHERE o.plan_id = ? AND o.source = ? AND j.action = 'executar'
+          AND j.state IN ('confirmada', 'recuperada')
+          AND NOT EXISTS (
+              SELECT 1 FROM journal AS r
+              WHERE r.reverses = j.id AND r.state IN ('confirmada', 'recuperada')
+          )
+        ORDER BY j.seq DESC LIMIT 1
+        """,
+        (row["plan_id"], row["kept"]),
+    ).fetchone()
+    if moved is not None:
+        location, expected = moved["destination"], moved["destination_fingerprint"]
+    else:
+        location = join(row["source_root"], row["kept"])
+    location = local_path(location)
+    if expected is None:
+        raise Refused("copia_nao_confirmada")
+
+    def check():
+        try:
+            observed = _item_identity(location, False)
+        except Refused:
+            raise Refused("copia_mantida_alterada") from None
+        except OSError:
+            raise Refused("copia_mantida_ausente") from None
+        if not _same_item(observed, expected, False):
+            raise Refused("copia_mantida_alterada")
+
+    return check
+
+
+def _transferred_check(evidence):
+    """Conferência da cópia no destino de uma ``origem_ja_transferida``.
+
+    A cópia precisa continuar com a impressão digital exata da conferência de
+    transferência, que comprovou o SHA-256 igual.
+    """
+    location = local_path(evidence["destino"])
+    expected = evidence["destino_impressao"]
+
+    def check():
+        try:
+            observed = _item_identity(location, False)
+        except Refused:
+            raise Refused("destino_alterado") from None
+        except OSError:
+            raise Refused("destino_ausente") from None
+        if observed != expected:
+            raise Refused("destino_alterado")
+
+    return check
 
 
 def _set_item(db, execution_id, position, state, reason):
@@ -1220,6 +1822,31 @@ def _step(db, execution, item, folders, operator):
     )
     if item["kind"] == "criar_pasta":
         result = _create_folder(db, execution, item, operator, recheck)
+    elif item["kind"] in _DELETES:
+        try:
+            with transaction(db, write=False):
+                kept = _kept_check(db, item)
+        except (OSError, ValueError) as error:
+            kept, result = None, {"id": None, "codigo": _code(error)}
+        else:
+            result = _recycle(
+                db,
+                execution,
+                {
+                    "position": item["position"],
+                    "kind": item["kind"],
+                    "deletion_id": item["deletion_id"],
+                    "deletion_approval_id": item["deletion_approval_id"],
+                    "source": item["source"],
+                    "destination": item["destination"],
+                    "expected": item["source_fingerprint"],
+                    "bytes": item["bytes"],
+                    "kept": kept,
+                    "anchor": anchors[0],
+                    "recheck": recheck,
+                },
+                operator,
+            )
     elif item["kind"] == "mover_pasta":
         try:
             with transaction(db, write=False):
@@ -1352,6 +1979,7 @@ def execute(
     limit=DEFAULT_BATCH,
     no_pending_uploads=False,
     control=None,
+    deletion_ids=None,
 ):
     """Executa o lote cuja prévia o operador confirmou.
 
@@ -1369,7 +1997,13 @@ def execute(
         destination_root = _checked(db, destination_id)
         with transaction(db):
             result, items, plan = _build(
-                db, plan_id, operation_ids, limit, source_root, destination_root
+                db,
+                plan_id,
+                operation_ids,
+                limit,
+                source_root,
+                destination_root,
+                deletion_ids,
             )
         if confirm != result["confirmacao"]:
             raise ValueError(
@@ -1410,8 +2044,9 @@ def execute(
                 """
                 INSERT INTO execution_items (execution_id, position, kind, operation_id,
                     approval_id, operation_fingerprint, source, destination,
-                    source_fingerprint, bytes, dependencies)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    source_fingerprint, bytes, dependencies, deletion_id,
+                    deletion_approval_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     (
@@ -1548,7 +2183,6 @@ def _reversible(db, execution_id, entry_ids=None):
         SELECT * FROM journal
         WHERE execution_id = ? AND action = 'executar'
           AND state IN ('confirmada', 'recuperada')
-          AND kind IN ('criar_pasta', 'mover_pasta', 'mover_arquivo')
         ORDER BY seq DESC
         """,
         (execution_id,),
@@ -1566,9 +2200,11 @@ def _reversible(db, execution_id, entry_ids=None):
 def reverse(db, execution_id, entry_ids=None, *, confirm=None, operator):
     """Desfaz o lote, da última escrita para a primeira.
 
-    Arquivos e pastas movidas voltam ao lugar de origem, as pastas só se a
-    subárvore continuar igual à varredura. Pastas criadas pelo lote saem só se
-    estiverem vazias. Pastas que já existiam nunca são removidas.
+    O que foi para a Lixeira volta primeiro, se a entrada ainda existir e o
+    caminho original estiver livre. Arquivos e pastas movidas voltam ao lugar
+    de origem, as pastas só se a subárvore continuar igual à varredura. Pastas
+    criadas pelo lote saem só se estiverem vazias. Pastas que já existiam nunca
+    são removidas.
     """
     operator = _operator(operator)
     with transaction(db, write=False):
@@ -1590,12 +2226,21 @@ def reverse(db, execution_id, entry_ids=None, *, confirm=None, operator):
     code = sha256(
         json.dumps([execution_id, "reverter", [e["id"] for e in entries]]).encode()
     ).hexdigest()[:TOKEN_LENGTH]
+    restores = [e for e in entries if e["kind"] in _DELETES]
     summary = {
         "execucao": execution_id,
         "confirmacao": code,
         "arquivos": sum(1 for e in entries if e["kind"] == "mover_arquivo"),
         "pastas_movidas": sum(1 for e in entries if e["kind"] == "mover_pasta"),
         "pastas": sum(1 for e in entries if e["kind"] == "criar_pasta"),
+        "restaurar_da_lixeira": len(restores),
+        "riscos": (
+            # No espelho, restaurar pela Lixeira do Windows pode criar um arquivo
+            # novo na nuvem. A lixeira do Drive mantém o item original.
+            {"restauracao_pela_lixeira_do_windows": len(restores)}
+            if restores and execution["synchronized"]
+            else {}
+        ),
     }
     if confirm is None:
         return {
@@ -1604,8 +2249,17 @@ def reverse(db, execution_id, entry_ids=None, *, confirm=None, operator):
                 {
                     "entrada": entry["id"],
                     "tipo": entry["kind"],
-                    "de": entry["destination"],
-                    "para": entry["source"],
+                    **(
+                        {
+                            "de": entry["recycle_entry"],
+                            "para": entry["source"],
+                            # A tela avisa: o que saiu da Lixeira não volta pelo app.
+                            "lixeira_esvaziada": not entry["recycle_entry"]
+                            or is_absent(local_path(entry["recycle_entry"])),
+                        }
+                        if entry["kind"] in _DELETES
+                        else {"de": entry["destination"], "para": entry["source"]}
+                    ),
                 }
                 for entry in entries[:50]
             ],
@@ -1634,6 +2288,8 @@ def reverse(db, execution_id, entry_ids=None, *, confirm=None, operator):
             anchors = _anchors(db, execution, {**entry, "action": "reverter"})
             if entry["kind"] == "criar_pasta":
                 result = _remove_folder(db, execution, entry, operator, recheck)
+            elif entry["kind"] in _DELETES:
+                result = _restore(db, execution, entry, operator, recheck)
             elif entry["kind"] == "mover_pasta":
                 # A pasta volta só se a subárvore continuar igual à varredura.
                 try:
@@ -1799,7 +2455,10 @@ def journal(db, execution_id, *, after=0):
             f"""
             SELECT seq, id, position AS posicao, kind AS tipo, action AS acao,
                    reverses AS reverte, operation_id AS operacao,
-                   approval_id AS aprovacao, source AS origem, destination AS destino,
+                   approval_id AS aprovacao, deletion_id AS exclusao,
+                   deletion_approval_id AS aprovacao_exclusao,
+                   recycle_entry AS entrada_lixeira,
+                   source AS origem, destination AS destino,
                    state AS estado, operator AS operador,
                    started_at AS iniciado_em_utc, checked_at AS conferido_em_utc,
                    error_code AS codigo, {sync} AS sincronizacao

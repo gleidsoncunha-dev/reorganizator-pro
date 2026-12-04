@@ -466,6 +466,11 @@ def _revalidate(db, plan_id):
         """,
         (fingerprint, fingerprint, plan_id),
     )
+    # As exclusões têm revisão e aprovação próprias e não alteram a impressão
+    # digital das movimentações. Import local: deletions depende deste módulo.
+    from . import deletions
+
+    deletions.evaluate(db, _plan(db, plan_id))
     return fingerprint
 
 
