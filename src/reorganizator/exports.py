@@ -124,20 +124,21 @@ def _flat(record):
     return values
 
 
-def _write_csv(stream, records):
+def _write_csv(stream, records, columns=COLUMNS, flat=None):
+    flat = flat or _flat
     writer = csv.writer(stream, lineterminator="\r\n")
-    writer.writerow(COLUMNS)
+    writer.writerow(columns)
     count = 0
     for record in records:
-        writer.writerow("" if value is None else value for value in _flat(record))
+        writer.writerow("" if value is None else value for value in flat(record))
         count += 1
     return count
 
 
-def _write_json(stream, summary, records):
-    stream.write('{\n"plano": ')
+def _write_json(stream, summary, records, keys=("plano", "operacoes")):
+    stream.write(f'{{\n"{keys[0]}": ')
     json.dump(summary, stream, ensure_ascii=False)
-    stream.write(',\n"operacoes": [')
+    stream.write(f',\n"{keys[1]}": [')
     count = 0
     for record in records:
         stream.write(",\n" if count else "\n")
@@ -147,7 +148,10 @@ def _write_json(stream, summary, records):
     return count
 
 
-def _write_xlsx(stream, summary, records):
+def _write_xlsx(
+    stream, summary, records, columns=COLUMNS, flat=None, title="Operacoes"
+):
+    flat = flat or _flat
     from openpyxl import Workbook
     from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
@@ -163,25 +167,24 @@ def _write_xlsx(stream, summary, records):
     overview = workbook.create_sheet("Resumo")
     overview.append(["campo", "valor"])
     for field, value in summary.items():
-        if isinstance(value, dict):
+        if isinstance(value, (dict, list)):
             value = json.dumps(value, ensure_ascii=False)
         overview.append([field, cell("" if value is None else value)])
-    sheet = workbook.create_sheet("Operacoes")
-    sheet.append(list(COLUMNS))
+    sheet = workbook.create_sheet(title)
+    sheet.append(list(columns))
     count = 0
     for record in records:
-        sheet.append([cell(value) for value in _flat(record)])
+        sheet.append([cell(value) for value in flat(record)])
         count += 1
     workbook.save(stream)
     return count
 
 
-def _output_path(db, plan, kind, output):
+def _output_path(db, default_name, kind, output, roots):
     catalog = catalog_directory(db)
     if output is None:
         directory = catalog / "exportacoes"
-        token = plan["revisao_plano"]
-        name = f"plano-{plan['plano_id']}-{token}.{kind}"
+        name = f"{default_name}.{kind}"
     else:
         path = local_path(output)
         directory, name = path.parent, path.name
@@ -193,19 +196,18 @@ def _output_path(db, plan, kind, output):
     if any(is_protected(part) for part in directory.parts[1:]) or is_protected(name):
         raise ValueError("A saída escolhida está em um caminho protegido.")
     folded = windows_key(str(directory)).rstrip("\\") + "\\"
-    for root in (plan["raiz_origem"], plan["raiz_destino"]):
+    for root in roots:
         root_key = windows_key(root).rstrip("\\") + "\\"
         if folded.startswith(root_key) or root_key.startswith(folded):
             raise ValueError("Grave a exportação fora das raízes de origem e destino.")
     return directory, name
 
 
-def export_plan(db, plan_id, kind, output=None):
-    if kind not in FORMATS:
-        raise ValueError("Tipo de exportação inválido.")
-    with transaction(db, write=False):
-        summary = _summary(db, plan_id)
-    directory, name = _output_path(db, summary, kind, output)
+def _write_private(directory, name, produce):
+    """Grava num arquivo novo de pasta privada, sem substituir nada.
+
+    ``produce(raw)`` escreve no arquivo temporário e devolve a contagem.
+    """
     user_sid = current_user_sid()
     create_private_directory(directory, user_sid)
     final = directory / name
@@ -230,24 +232,7 @@ def export_plan(db, plan_id, kind, output=None):
             ):
                 created = True
                 verify_private_permissions(file_handle, user_sid)
-                with transaction(db, write=False):
-                    summary = _summary(db, plan_id)
-                    records = _records(db, plan_id, summary)
-                    if kind == "xlsx":
-                        count = _write_xlsx(raw, summary, records)
-                    else:
-                        with open(
-                            raw.fileno(),
-                            "w",
-                            encoding="utf-8-sig" if kind == "csv" else "utf-8",
-                            newline="",
-                            closefd=False,
-                        ) as text:
-                            count = (
-                                _write_csv(text, records)
-                                if kind == "csv"
-                                else _write_json(text, summary, records)
-                            )
+                count = produce(raw)
         # O handle da pasta nega escrita compartilhada e precisa estar fechado.
         # Renomear não substitui um arquivo criado durante a exportação.
         os.rename(temporary, final)
@@ -256,11 +241,145 @@ def export_plan(db, plan_id, kind, output=None):
             with suppress(OSError):
                 temporary.unlink()
         raise
+    return final, count
+
+
+def _write_text(raw, kind, write):
+    with open(
+        raw.fileno(),
+        "w",
+        encoding="utf-8-sig" if kind == "csv" else "utf-8",
+        newline="",
+        closefd=False,
+    ) as text:
+        return write(text)
+
+
+def export_plan(db, plan_id, kind, output=None):
+    if kind not in FORMATS:
+        raise ValueError("Tipo de exportação inválido.")
+    with transaction(db, write=False):
+        summary = _summary(db, plan_id)
+    directory, name = _output_path(
+        db,
+        f"plano-{summary['plano_id']}-{summary['revisao_plano']}",
+        kind,
+        output,
+        (summary["raiz_origem"], summary["raiz_destino"]),
+    )
+
+    def produce(raw):
+        nonlocal summary
+        with transaction(db, write=False):
+            summary = _summary(db, plan_id)
+            records = _records(db, plan_id, summary)
+            if kind == "xlsx":
+                return _write_xlsx(raw, summary, records)
+            if kind == "csv":
+                return _write_text(raw, kind, lambda text: _write_csv(text, records))
+            return _write_text(
+                raw, kind, lambda text: _write_json(text, summary, records)
+            )
+
+    final, count = _write_private(directory, name, produce)
     return {
         "plano_id": plan_id,
         "revisao_plano": summary["revisao_plano"],
         "formato": kind,
         "arquivo": str(final),
         "operacoes": count,
+        "aviso": "Exportação local. Os caminhos destinam-se à revisão interna.",
+    }
+
+
+TRANSFER_COLUMNS = (
+    "conferencia_id",
+    "modo",
+    "resultado",
+    "motivo",
+    "tipo",
+    "origem",
+    "destino",
+    "bytes",
+    "sha256",
+    "operacao",
+    "exclusao",
+    "journal",
+)
+
+
+def _transfer_records(db, check):
+    from .transfer import item_rows
+
+    after = 0
+    while True:
+        rows = item_rows(db, check["id"], after=after, limit=_BATCH)
+        if not rows:
+            return
+        for row in rows:
+            yield {
+                "conferencia_id": check["id"],
+                "modo": check["mode"],
+                **row,
+                "origem": _redact(row["origem"]),
+                "destino": _redact(row["destino"]),
+            }
+        after = rows[-1]["posicao"]
+
+
+def _transfer_flat(record):
+    return [neutralize(record[column]) for column in TRANSFER_COLUMNS]
+
+
+def export_transfer_check(db, check_id, kind, output=None):
+    """Exporta a conferência de transferência em CSV, JSON ou XLSX."""
+    from .transfer import _check
+    from .transfer import _summary as transfer_summary
+
+    if kind not in FORMATS:
+        raise ValueError("Tipo de exportação inválido.")
+    with transaction(db, write=False):
+        check = _check(db, check_id)
+    directory, name = _output_path(
+        db,
+        f"conferencia-{check_id}",
+        kind,
+        output,
+        (check["source_root"], check["destination_root"]),
+    )
+    summary = None
+
+    def produce(raw):
+        nonlocal summary
+        with transaction(db, write=False):
+            summary = transfer_summary(db, check_id)
+            records = _transfer_records(db, check)
+            if kind == "xlsx":
+                return _write_xlsx(
+                    raw, summary, records, TRANSFER_COLUMNS, _transfer_flat, "Itens"
+                )
+            if kind == "csv":
+                return _write_text(
+                    raw,
+                    kind,
+                    lambda text: _write_csv(
+                        text, records, TRANSFER_COLUMNS, _transfer_flat
+                    ),
+                )
+            return _write_text(
+                raw,
+                kind,
+                lambda text: _write_json(
+                    text, summary, records, ("conferencia", "itens")
+                ),
+            )
+
+    final, count = _write_private(directory, name, produce)
+    return {
+        "conferencia_id": check_id,
+        "formato": kind,
+        "arquivo": str(final),
+        "itens": count,
+        "conclusao": summary["conclusao"],
         "aviso": "Exportação local. Os caminhos destinam-se à revisão interna.",
     }
