@@ -106,7 +106,7 @@ try {
     $interface = Join-Path $app 'reorganizator-interface.exe'
     $faltando = @('reorganizator.exe', 'reorganizator-interface.exe', 'Manual.html',
         'licencas\LEIA-ME.md', 'licencas\componentes.json', 'licencas\LGPL-3.0.txt',
-        'licencas\GPL-3.0.txt', '_internal\reorganizator\migrations\012_deletions.sql',
+        'licencas\GPL-3.0.txt', '_internal\reorganizator\migrations\013_transfer_checks.sql',
         '_internal\reorganizator\config\classification.yaml') |
         Where-Object { -not (Test-Path (Join-Path $app $_)) }
     Add-Verificacao 'arquivos instalados' ($faltando.Count -eq 0) ($faltando -join ', ')

@@ -14,8 +14,9 @@ Motivos e condições:
 - ``pasta_vazia``: pasta cujo conteúdo conhecido sai inteiro pelas demais
   operações do plano. O executor só a envia à Lixeira se a encontrar vazia.
 - ``decisao_operador``: marcação manual com motivo escrito.
-- ``origem_ja_transferida``: reservado à conferência de transferência
-  (incremento 5). Até lá fica bloqueado.
+- ``origem_ja_transferida``: arquivo "presente igual" por SHA-256 numa
+  conferência entre duas pastas (SPEC §8.8). A revalidação confere a cópia no
+  destino, no disco, com a impressão digital da conferência.
 """
 
 import json
@@ -28,12 +29,19 @@ from pathlib import PurePosixPath
 import pywintypes
 import win32file
 
+from .. import transfer
 from ..catalog import transaction
 from ..classification.config import Revision
 from ..classification.service import classification_run
 from ..inventory import protection_reason
 from ..roots import DRIVE_TEMPORARY
-from ..windows import UnsafePathError, directory_handle, local_path, windows_key
+from ..windows import (
+    UnsafePathError,
+    directory_handle,
+    local_path,
+    verified_file,
+    windows_key,
+)
 from . import simulation
 from .paths import ancestors, is_protected, join
 
@@ -271,8 +279,67 @@ def _evaluate_one(db, plan, row, context, patterns, cache):
         if _residue(PurePosixPath(path).name, patterns) is None:
             flag("residuo_nao_confirmado")
     elif row["reason"] == "origem_ja_transferida":
-        flag("conferencia_indisponivel")
+        _check_transferred(db, plan, row, context, flag)
     return token, reasons
+
+
+def _transfer_evidence(db, evidence):
+    """Item "presente igual" por SHA-256 que sustenta a exclusão, se ainda existe."""
+    return db.execute(
+        """
+        SELECT i.*, d.source AS destination_root, d.root_identity
+        FROM transfer_check_items AS i
+        JOIN transfer_checks AS c ON c.id = i.check_id
+        JOIN scan_runs AS d ON d.id = c.destination_run_id
+        WHERE i.check_id = ? AND c.mode = 'pastas' AND i.result = 'presente_igual'
+          AND i.kind = 'arquivo' AND i.destination = ? AND i.sha256 = ?
+          AND i.source_fingerprint = ? AND i.destination_fingerprint = ?
+        LIMIT 1
+        """,
+        (
+            evidence.get("conferencia"),
+            evidence.get("destino_relativo"),
+            evidence.get("sha256"),
+            evidence.get("origem_impressao"),
+            evidence.get("destino_impressao"),
+        ),
+    ).fetchone()
+
+
+def _check_transferred(db, plan, row, context, flag):
+    """Confere a cópia no destino sobre o estado atual do disco (SPEC §8.5)."""
+    evidence = json.loads(row["evidence"])
+    found = _transfer_evidence(db, evidence)
+    if found is None:
+        flag("conferencia_nao_confirmada")
+        return
+    if row["item_fingerprint"] != evidence.get("origem_impressao"):
+        flag("conferencia_desatualizada")
+    destination = join(found["destination_root"], found["destination"])
+    inside = transfer.relative_to(destination, plan["source_root"])
+    if inside is not None:
+        key = windows_key(inside)
+        if key in context.deleted:
+            flag("destino_excluido", related=inside)
+        if key in context.leaving or context.inside_moved_folder(inside) is not None:
+            flag("destino_no_plano", related=inside)
+    if plan["verification"] != "disco":
+        return
+    root = local_path(found["destination_root"])
+    try:
+        with verified_file(
+            local_path(destination),
+            root,
+            found["root_identity"],
+            found["destination_fingerprint"],
+        ):
+            pass
+    except FileNotFoundError, NotADirectoryError:
+        flag("destino_ausente", related=destination)
+    except UnsafePathError:
+        flag("destino_alterado", related=destination)
+    except OSError:
+        flag("destino_inacessivel", related=destination)
 
 
 def _check_copy(db, plan, row, context, cache, flag):
@@ -605,6 +672,108 @@ def mark(db, plan_id, paths, *, note, operator):
         _insert(db, plan_id, rows, operator)
         simulation._revalidate(db, plan_id)
     return deletion_summary(db, plan_id)
+
+
+def from_transfer_check(db, plan_id, check_id, paths=None, *, operator):
+    """Sugere ``origem_ja_transferida`` para os arquivos "presente igual" por
+    SHA-256 de uma conferência entre duas pastas. Nenhuma fica aprovada.
+
+    A origem da conferência precisa estar dentro da raiz de origem do plano, e
+    cada arquivo, com a mesma impressão digital na varredura do plano.
+    """
+    operator = _operator(operator)
+    with transaction(db):
+        simulation._revalidate(db, plan_id)
+        plan = simulation._plan(db, plan_id)
+        if plan["verification"] != "disco":
+            raise ValueError(
+                "Sugestões de exclusão exigem um plano conferido no disco."
+            )
+        check = transfer._check(db, check_id)
+        if check["mode"] != "pastas":
+            raise ValueError(
+                "Use uma conferência entre duas pastas. A conferência de lote "
+                "não sustenta exclusão."
+            )
+        prefix = transfer.relative_to(check["source_root"], plan["source_root"])
+        if prefix is None:
+            raise ValueError(
+                "A origem da conferência fica fora da raiz de origem do plano."
+            )
+        wanted = (
+            None
+            if paths is None
+            else {windows_key(_normalized(path)): path for path in paths}
+        )
+        context = _Context(db, plan)
+        taken = {
+            windows_key(row["path"])
+            for row in db.execute(
+                "SELECT path FROM deletions WHERE plan_id = ?", (plan_id,)
+            )
+        }
+        found, skipped, matched = [], defaultdict(int), set()
+        for row in db.execute(
+            """
+            SELECT * FROM transfer_check_items
+            WHERE check_id = ? AND result = 'presente_igual' AND kind = 'arquivo'
+              AND sha256 IS NOT NULL
+            ORDER BY position
+            """,
+            (check_id,),
+        ).fetchall():
+            path = transfer._join(prefix, row["source"])
+            key = windows_key(path)
+            if wanted is not None and key not in wanted:
+                continue
+            matched.add(key)
+            item = db.execute(
+                "SELECT kind, size, fingerprint FROM items WHERE run_id = ? AND path = ?",
+                (plan["inventory_id"], path),
+            ).fetchone()
+            if item is None or item["kind"] != "arquivo":
+                skipped["fora_da_varredura_do_plano"] += 1
+            elif item["fingerprint"] != row["source_fingerprint"]:
+                skipped["conferencia_desatualizada"] += 1
+            elif key in taken:
+                skipped["ja_marcado"] += 1
+            elif key in context.leaving or context.inside_moved_folder(path):
+                skipped["item_com_movimento"] += 1
+            elif is_protected(path):
+                skipped["politica_de_exclusao"] += 1
+            else:
+                taken.add(key)
+                found.append(
+                    {
+                        "path": path,
+                        "kind": KINDS[0],
+                        "reason": "origem_ja_transferida",
+                        "origin": "sugestao",
+                        "evidence": {
+                            "conferencia": check_id,
+                            "sha256": row["sha256"],
+                            "destino": join(
+                                check["destination_root"], row["destination"]
+                            ),
+                            "destino_relativo": row["destination"],
+                            "destino_impressao": row["destination_fingerprint"],
+                            "origem_impressao": row["source_fingerprint"],
+                        },
+                        "bytes": item["size"],
+                    }
+                )
+        if wanted is not None and set(wanted) - matched:
+            missing = wanted[min(set(wanted) - matched)]
+            raise ValueError(
+                f"O item {missing} não está como presente igual na conferência."
+            )
+        _insert(db, plan_id, found, operator)
+        simulation._revalidate(db, plan_id)
+    return {
+        **deletion_summary(db, plan_id),
+        "sugeridas_agora": {"origem_ja_transferida": len(found)} if found else {},
+        "ignoradas": dict(skipped),
+    }
 
 
 # Consulta e revisão -------------------------------------------------------------

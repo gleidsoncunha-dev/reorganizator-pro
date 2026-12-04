@@ -18,6 +18,17 @@ SITUATIONS = (
     "revalidacao_pendente",
 )
 FORMATS = ("csv", "json", "xlsx")
+# Repete transfer.RESULTS para montar a ajuda sem carregar o pywin32.
+TRANSFER_RESULTS = (
+    "presente_igual",
+    "presente_diferente",
+    "ausente_no_destino",
+    "so_no_destino",
+    "ficou_para_tras",
+    "origem_ainda_presente",
+    "na_lixeira",
+    "nao_conferido",
+)
 REVIEW_ACTIONS = ("aceitar", "rejeitar", "corrigir", "propor_regra")
 PLANNING = (
     "simular",
@@ -185,6 +196,7 @@ def _parser():
     _deletions_parser(commands)
     _roots_parser(commands)
     _execution_parser(commands)
+    _transfer_parser(commands)
     if lab_available():
         _lab_parser(commands)
     return parser
@@ -210,6 +222,19 @@ def _deletions_parser(commands):
         help="Caminho relativo à raiz de origem. Repita para marcar vários",
     )
     mark.add_argument("--nota", required=True, help="Motivo da exclusão")
+    transferred = actions.add_parser(
+        "transferidas",
+        help="Sugerir a exclusão da origem já transferida, pela conferência",
+    )
+    transferred.add_argument("id", type=int, help="ID do plano")
+    transferred.add_argument(
+        "--conferencia", type=int, required=True, help="ID da conferência entre pastas"
+    )
+    transferred.add_argument(
+        "--caminho",
+        action="append",
+        help="Caminho relativo à raiz de origem do plano. Sem ele, todos os iguais",
+    )
     listing = actions.add_parser("listar", help="Consultar as exclusões do plano")
     listing.add_argument("id", type=int, help="ID do plano")
     listing.add_argument("--limite", type=int, default=50)
@@ -327,6 +352,65 @@ def _execution_parser(commands):
         "--resultado", choices=("confirmada", "divergente"), required=True
     )
     sync.add_argument("--ate", type=int, help="Último seq conferido do journal")
+
+
+def _transfer_parser(commands):
+    check = commands.add_parser(
+        "conferencia",
+        help="Conferir se o que estava na origem chegou ao destino (somente leitura)",
+    )
+    actions = check.add_subparsers(dest="acao_conferencia", required=True)
+
+    def limits(parser):
+        parser.add_argument(
+            "--limite-bytes", type=int, help="Orçamento de leitura para o SHA-256"
+        )
+        parser.add_argument(
+            "--limite-arquivos", type=int, help="Máximo de arquivos lidos para o hash"
+        )
+
+    folders = actions.add_parser(
+        "pastas", help="Varrer agora duas pastas e conferir a origem no destino"
+    )
+    folders.add_argument("origem", type=Path)
+    folders.add_argument("destino", type=Path)
+    limits(folders)
+    scans = actions.add_parser(
+        "varreduras", help="Conferir duas varreduras encerradas de pastas diferentes"
+    )
+    scans.add_argument("origem", type=int, help="ID da varredura de origem")
+    scans.add_argument("destino", type=int, help="ID da varredura de destino")
+    limits(scans)
+    batch = actions.add_parser(
+        "lote", help="Conferir um lote executado contra uma varredura nova"
+    )
+    batch.add_argument("execucao", help="ID do lote")
+    batch.add_argument(
+        "--varredura-origem",
+        type=int,
+        help="Varredura da raiz de origem feita depois do lote. Sem ela, varre agora",
+    )
+    batch.add_argument(
+        "--varredura-destino", type=int, help="Varredura da raiz de destino"
+    )
+    limits(batch)
+    summary = actions.add_parser("resumo", help="Resumo de uma conferência")
+    summary.add_argument("id", type=int)
+    listing = actions.add_parser("itens", help="Itens de uma conferência")
+    listing.add_argument("id", type=int)
+    listing.add_argument("--resultado", choices=TRANSFER_RESULTS)
+    listing.add_argument("--limite", type=int, default=50)
+    listing.add_argument("--apos", type=int, default=0)
+    history = actions.add_parser("listar", help="Conferências registradas")
+    history.add_argument("--execucao", help="Só as de um lote")
+    export = actions.add_parser(
+        "exportar", help="Exportar a conferência em CSV, JSON ou XLSX"
+    )
+    export.add_argument("id", type=int)
+    export.add_argument("--tipo", choices=FORMATS, default="xlsx")
+    export.add_argument(
+        "--saida", type=Path, help="Arquivo novo em pasta local protegida"
+    )
 
 
 def lab_available():
@@ -489,6 +573,10 @@ def _deletions_report(db, args):
         return deletions.mark(
             db, args.id, args.caminho, note=args.nota, operator=_operator()
         )
+    if action == "transferidas":
+        return deletions.from_transfer_check(
+            db, args.id, args.conferencia, args.caminho, operator=_operator()
+        )
     if action == "listar":
         return deletions.deletion_page(
             db, args.id, after=args.apos, limit=args.limite, situation=args.situacao
@@ -577,6 +665,46 @@ def _execution_report(db, args):
     return execution.confirm_sync(
         db, args.execucao, result=args.resultado, through=args.ate, operator=_operator()
     )
+
+
+def _transfer_report(db, args):
+    from . import transfer
+    from .exports import export_transfer_check
+
+    action = args.acao_conferencia
+    limits = {
+        key: value
+        for key, value in (
+            ("byte_limit", getattr(args, "limite_bytes", None)),
+            ("file_limit", getattr(args, "limite_arquivos", None)),
+        )
+        if value is not None
+    }
+    if action == "pastas":
+        return transfer.check_folders(db, args.origem, args.destino, **limits)
+    if action == "varreduras":
+        return transfer.compare_folders(db, args.origem, args.destino, **limits)
+    if action == "lote":
+        if args.varredura_origem is None:
+            if args.varredura_destino is not None:
+                raise ValueError("Informe também a varredura da raiz de origem.")
+            return transfer.check_execution(db, args.execucao, **limits)
+        return transfer.compare_execution(
+            db,
+            args.execucao,
+            args.varredura_origem,
+            args.varredura_destino,
+            **limits,
+        )
+    if action == "resumo":
+        return transfer.check_summary(db, args.id)
+    if action == "itens":
+        return transfer.check_page(
+            db, args.id, after=args.apos, limit=args.limite, result=args.resultado
+        )
+    if action == "listar":
+        return {"conferencias": transfer.list_checks(db, args.execucao)}
+    return export_transfer_check(db, args.id, args.tipo, args.saida)
 
 
 def _execution_failed(action, result):
@@ -677,6 +805,17 @@ def main():
                 result = _execution_report(db, args)
                 write_report(result, sys.stdout, "json")
                 return int(_execution_failed(args.acao_execucao, result))
+            if args.comando == "conferencia":
+                if args.formato != "json":
+                    raise ValueError("Os comandos de conferência respondem em JSON.")
+                sys.stdout.reconfigure(encoding="utf-8")
+                result = _transfer_report(db, args)
+                write_report(result, sys.stdout, "json")
+                # Código 1 quando a conferência acusa problema ou fica incompleta.
+                return int(
+                    args.acao_conferencia in ("pastas", "varreduras", "lote")
+                    and (result["problemas"] > 0 or result["conclusao"] != "completa")
+                )
             if args.comando in PLANNING:
                 if args.formato != "json":
                     raise ValueError("Os comandos de simulação respondem em JSON.")
