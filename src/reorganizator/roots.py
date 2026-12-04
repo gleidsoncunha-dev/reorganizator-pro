@@ -425,3 +425,25 @@ def check_execution(db, root_id):
             f"Raiz sem autorização de execução vigente ({summary['execucao']})."
         )
     return summary
+
+
+def authorized_now(db, root_id):
+    """Confere só no catálogo se a autorização segue vigente.
+
+    O executor chama ``check_execution`` no início do lote e esta função entre
+    uma operação e outra, para perceber uma revogação sem reler o disco.
+    """
+    return execution_state(db, _root(db, root_id))[0] == "autorizada"
+
+
+def containing_root(db, path):
+    """Raiz registrada mais específica que contém ``path``, ou ``None``."""
+    key = windows_key(str(path)).rstrip("\\")
+    best = None
+    for row in db.execute("SELECT * FROM roots"):
+        root_key = row["path_key"].rstrip("\\")
+        if (key == root_key or key.startswith(root_key + "\\")) and (
+            best is None or len(root_key) > len(best["path_key"].rstrip("\\"))
+        ):
+            best = row
+    return best

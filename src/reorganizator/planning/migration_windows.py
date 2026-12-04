@@ -56,7 +56,8 @@ _to_win32_error.restype = DWORD
 class RenameError(OSError):
     def __init__(self, winerror):
         self.code = f"win32_{winerror}"
-        super().__init__("O Windows recusou a renomeação.")
+        self.windows_code = winerror
+        super().__init__("O Windows recusou a renomeação ou a exclusão.")
 
 
 def rename_without_replacement(handle, destination, destination_parent):
@@ -75,6 +76,31 @@ def rename_without_replacement(handle, destination, destination_parent):
     file_rename_information = 10
     status = _set_file_information(
         int(handle), byref(status_block), buffer, length, file_rename_information
+    )
+    if status != 0:
+        raise RenameError(_to_win32_error(status))
+
+
+class _FileDispositionInfo(Structure):
+    _fields_ = [("delete", c_long)]
+
+
+def delete_empty_directory(handle):
+    """Marca para exclusão a pasta aberta com acesso DELETE.
+
+    O sistema de arquivos recusa a marcação se a pasta tiver qualquer filho, então
+    a conferência de vazio e a exclusão são uma única chamada. A pasta some quando
+    o último handle for fechado.
+    """
+    information = _FileDispositionInfo(1)
+    status_block = _IoStatusBlock()
+    file_disposition_information = 13
+    status = _set_file_information(
+        int(handle),
+        byref(status_block),
+        byref(information),
+        sizeof(information),
+        file_disposition_information,
     )
     if status != 0:
         raise RenameError(_to_win32_error(status))

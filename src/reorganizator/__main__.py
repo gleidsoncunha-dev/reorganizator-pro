@@ -18,6 +18,17 @@ SITUATIONS = (
     "revalidacao_pendente",
 )
 FORMATS = ("csv", "json", "xlsx")
+# Repete transfer.RESULTS para montar a ajuda sem carregar o pywin32.
+TRANSFER_RESULTS = (
+    "presente_igual",
+    "presente_diferente",
+    "ausente_no_destino",
+    "so_no_destino",
+    "ficou_para_tras",
+    "origem_ainda_presente",
+    "na_lixeira",
+    "nao_conferido",
+)
 REVIEW_ACTIONS = ("aceitar", "rejeitar", "corrigir", "propor_regra")
 PLANNING = (
     "simular",
@@ -182,10 +193,70 @@ def _parser():
     export_parser.add_argument(
         "--saida", type=Path, help="Arquivo novo em pasta local protegida"
     )
+    _deletions_parser(commands)
     _roots_parser(commands)
+    _execution_parser(commands)
+    _transfer_parser(commands)
     if lab_available():
         _lab_parser(commands)
     return parser
+
+
+def _deletions_parser(commands):
+    deletions = commands.add_parser(
+        "exclusoes", help="Sugerir, marcar e aprovar exclusões pela Lixeira"
+    )
+    actions = deletions.add_subparsers(dest="acao_exclusao", required=True)
+    suggest = actions.add_parser(
+        "sugerir", help="Sugerir resíduos, cópias exatas e pastas que ficam vazias"
+    )
+    suggest.add_argument("id", type=int, help="ID do plano")
+    mark = actions.add_parser(
+        "marcar", help="Marcar arquivos ou pastas para exclusão, com motivo"
+    )
+    mark.add_argument("id", type=int, help="ID do plano")
+    mark.add_argument(
+        "--caminho",
+        action="append",
+        required=True,
+        help="Caminho relativo à raiz de origem. Repita para marcar vários",
+    )
+    mark.add_argument("--nota", required=True, help="Motivo da exclusão")
+    transferred = actions.add_parser(
+        "transferidas",
+        help="Sugerir a exclusão da origem já transferida, pela conferência",
+    )
+    transferred.add_argument("id", type=int, help="ID do plano")
+    transferred.add_argument(
+        "--conferencia", type=int, required=True, help="ID da conferência entre pastas"
+    )
+    transferred.add_argument(
+        "--caminho",
+        action="append",
+        help="Caminho relativo à raiz de origem do plano. Sem ele, todos os iguais",
+    )
+    listing = actions.add_parser("listar", help="Consultar as exclusões do plano")
+    listing.add_argument("id", type=int, help="ID do plano")
+    listing.add_argument("--limite", type=int, default=50)
+    listing.add_argument("--apos", type=int, default=0)
+    listing.add_argument("--situacao", choices=SITUATIONS)
+    for name, text in (
+        ("aprovar", "Aprovar exclusões liberadas, separado das movimentações"),
+        ("rejeitar", "Rejeitar exclusões do plano"),
+    ):
+        review = actions.add_parser(name, help=text)
+        review.add_argument("id", type=int, help="ID do plano")
+        selection = review.add_mutually_exclusive_group(required=True)
+        selection.add_argument(
+            "--exclusoes", type=_ids, help="IDs separados por vírgula"
+        )
+        selection.add_argument("--todas", action="store_true")
+        if name == "aprovar":
+            review.add_argument(
+                "--confirmar",
+                metavar="REVISAO_EXCLUSOES",
+                help="Código revisao_exclusoes exibido na prévia",
+            )
 
 
 def _roots_parser(commands):
@@ -223,6 +294,123 @@ def _roots_parser(commands):
     )
     declare.add_argument("id", type=int)
     declare.add_argument("--sincronizada", choices=("sim", "nao"), required=True)
+
+
+def _execution_parser(commands):
+    execution = commands.add_parser(
+        "execucao", help="Executar planos aprovados em raízes autorizadas"
+    )
+    actions = execution.add_subparsers(dest="acao_execucao", required=True)
+    for name, text in (
+        ("previa", "Revalidar o plano e mostrar o lote, sem escrever"),
+        ("executar", "Executar o lote confirmado pelo código da prévia"),
+    ):
+        batch = actions.add_parser(name, help=text)
+        batch.add_argument("plano", type=int, help="ID do plano")
+        batch.add_argument("--operacoes", type=_ids, help="IDs separados por vírgula")
+        batch.add_argument(
+            "--exclusoes",
+            type=_ids,
+            help="IDs de exclusões aprovadas. Sem --operacoes, entram todas",
+        )
+        batch.add_argument(
+            "--limite", type=int, default=500, help="Operações por lote (até 5000)"
+        )
+        if name == "executar":
+            batch.add_argument("--confirmar", required=True, help="Código da prévia")
+            batch.add_argument(
+                "--sem-envios-pendentes",
+                action="store_true",
+                help="Confirma que o cliente do Drive não tem envios pendentes",
+            )
+    resume = actions.add_parser("retomar", help="Recuperar e continuar um lote")
+    resume.add_argument("execucao")
+    resume.add_argument("--sem-envios-pendentes", action="store_true")
+    cancel = actions.add_parser(
+        "cancelar", help="Encerrar um lote sem executar o resto"
+    )
+    cancel.add_argument("execucao")
+    recovery = actions.add_parser(
+        "recuperar", help="Conferir tentativas interrompidas, sem mover nada"
+    )
+    recovery.add_argument("execucao", nargs="?")
+    reverse = actions.add_parser("reverter", help="Desfazer as escritas de um lote")
+    reverse.add_argument("execucao")
+    reverse.add_argument("--entradas", help="IDs do journal separados por vírgula")
+    reverse.add_argument("--confirmar", help="Código da prévia da reversão")
+    state = actions.add_parser("situacao", help="Situação de um lote ou dos lotes")
+    state.add_argument("execucao", nargs="?")
+    state.add_argument("--plano", type=int)
+    journal = actions.add_parser("journal", help="Consultar o journal de um lote")
+    journal.add_argument("execucao")
+    journal.add_argument("--apos", type=int, default=0)
+    sync = actions.add_parser(
+        "conferir-sincronizacao", help="Registrar o que o operador viu no site do Drive"
+    )
+    sync.add_argument("execucao")
+    sync.add_argument(
+        "--resultado", choices=("confirmada", "divergente"), required=True
+    )
+    sync.add_argument("--ate", type=int, help="Último seq conferido do journal")
+
+
+def _transfer_parser(commands):
+    check = commands.add_parser(
+        "conferencia",
+        help="Conferir se o que estava na origem chegou ao destino (somente leitura)",
+    )
+    actions = check.add_subparsers(dest="acao_conferencia", required=True)
+
+    def limits(parser):
+        parser.add_argument(
+            "--limite-bytes", type=int, help="Orçamento de leitura para o SHA-256"
+        )
+        parser.add_argument(
+            "--limite-arquivos", type=int, help="Máximo de arquivos lidos para o hash"
+        )
+
+    folders = actions.add_parser(
+        "pastas", help="Varrer agora duas pastas e conferir a origem no destino"
+    )
+    folders.add_argument("origem", type=Path)
+    folders.add_argument("destino", type=Path)
+    limits(folders)
+    scans = actions.add_parser(
+        "varreduras", help="Conferir duas varreduras encerradas de pastas diferentes"
+    )
+    scans.add_argument("origem", type=int, help="ID da varredura de origem")
+    scans.add_argument("destino", type=int, help="ID da varredura de destino")
+    limits(scans)
+    batch = actions.add_parser(
+        "lote", help="Conferir um lote executado contra uma varredura nova"
+    )
+    batch.add_argument("execucao", help="ID do lote")
+    batch.add_argument(
+        "--varredura-origem",
+        type=int,
+        help="Varredura da raiz de origem feita depois do lote. Sem ela, varre agora",
+    )
+    batch.add_argument(
+        "--varredura-destino", type=int, help="Varredura da raiz de destino"
+    )
+    limits(batch)
+    summary = actions.add_parser("resumo", help="Resumo de uma conferência")
+    summary.add_argument("id", type=int)
+    listing = actions.add_parser("itens", help="Itens de uma conferência")
+    listing.add_argument("id", type=int)
+    listing.add_argument("--resultado", choices=TRANSFER_RESULTS)
+    listing.add_argument("--limite", type=int, default=50)
+    listing.add_argument("--apos", type=int, default=0)
+    history = actions.add_parser("listar", help="Conferências registradas")
+    history.add_argument("--execucao", help="Só as de um lote")
+    export = actions.add_parser(
+        "exportar", help="Exportar a conferência em CSV, JSON ou XLSX"
+    )
+    export.add_argument("id", type=int)
+    export.add_argument("--tipo", choices=FORMATS, default="xlsx")
+    export.add_argument(
+        "--saida", type=Path, help="Arquivo novo em pasta local protegida"
+    )
 
 
 def lab_available():
@@ -375,6 +563,32 @@ def _classification_report(db, args):
     )
 
 
+def _deletions_report(db, args):
+    from .planning import deletions
+
+    action = args.acao_exclusao
+    if action == "sugerir":
+        return deletions.suggest(db, args.id, operator=_operator())
+    if action == "marcar":
+        return deletions.mark(
+            db, args.id, args.caminho, note=args.nota, operator=_operator()
+        )
+    if action == "transferidas":
+        return deletions.from_transfer_check(
+            db, args.id, args.conferencia, args.caminho, operator=_operator()
+        )
+    if action == "listar":
+        return deletions.deletion_page(
+            db, args.id, after=args.apos, limit=args.limite, situation=args.situacao
+        )
+    selected = None if args.todas else args.exclusoes
+    if action == "aprovar":
+        return deletions.approve(
+            db, args.id, selected, confirm=args.confirmar, operator=_operator()
+        )
+    return deletions.reject(db, args.id, selected, operator=_operator())
+
+
 def _roots_report(db, args):
     from . import roots
     from .inventory import register_root_path
@@ -401,6 +615,110 @@ def _roots_report(db, args):
     return roots.declare_sync(
         db, args.id, args.sincronizada == "sim", operator=_operator()
     )
+
+
+def _execution_report(db, args):
+    from . import execution
+
+    action = args.acao_execucao
+    if action == "previa":
+        return execution.preview(
+            db,
+            args.plano,
+            args.operacoes,
+            limit=args.limite,
+            deletion_ids=args.exclusoes,
+        )
+    if action == "executar":
+        return execution.execute(
+            db,
+            args.plano,
+            args.operacoes,
+            confirm=args.confirmar,
+            operator=_operator(),
+            limit=args.limite,
+            no_pending_uploads=args.sem_envios_pendentes,
+            deletion_ids=args.exclusoes,
+        )
+    if action == "retomar":
+        return execution.resume(
+            db,
+            args.execucao,
+            operator=_operator(),
+            no_pending_uploads=args.sem_envios_pendentes,
+        )
+    if action == "cancelar":
+        return execution.cancel(db, args.execucao)
+    if action == "recuperar":
+        return execution.recover(db, args.execucao)
+    if action == "reverter":
+        entries = args.entradas.split(",") if args.entradas else None
+        return execution.reverse(
+            db, args.execucao, entries, confirm=args.confirmar, operator=_operator()
+        )
+    if action == "situacao":
+        if args.execucao:
+            return execution.status(db, args.execucao)
+        return {"execucoes": execution.list_executions(db, args.plano)}
+    if action == "journal":
+        return execution.journal(db, args.execucao, after=args.apos)
+    return execution.confirm_sync(
+        db, args.execucao, result=args.resultado, through=args.ate, operator=_operator()
+    )
+
+
+def _transfer_report(db, args):
+    from . import transfer
+    from .exports import export_transfer_check
+
+    action = args.acao_conferencia
+    limits = {
+        key: value
+        for key, value in (
+            ("byte_limit", getattr(args, "limite_bytes", None)),
+            ("file_limit", getattr(args, "limite_arquivos", None)),
+        )
+        if value is not None
+    }
+    if action == "pastas":
+        return transfer.check_folders(db, args.origem, args.destino, **limits)
+    if action == "varreduras":
+        return transfer.compare_folders(db, args.origem, args.destino, **limits)
+    if action == "lote":
+        if args.varredura_origem is None:
+            if args.varredura_destino is not None:
+                raise ValueError("Informe também a varredura da raiz de origem.")
+            return transfer.check_execution(db, args.execucao, **limits)
+        return transfer.compare_execution(
+            db,
+            args.execucao,
+            args.varredura_origem,
+            args.varredura_destino,
+            **limits,
+        )
+    if action == "resumo":
+        return transfer.check_summary(db, args.id)
+    if action == "itens":
+        return transfer.check_page(
+            db, args.id, after=args.apos, limit=args.limite, result=args.resultado
+        )
+    if action == "listar":
+        return {"conferencias": transfer.list_checks(db, args.execucao)}
+    return export_transfer_check(db, args.id, args.tipo, args.saida)
+
+
+def _execution_failed(action, result):
+    """Código de saída 1 quando o lote deixou algo para o operador resolver."""
+    if action in ("executar", "retomar"):
+        return bool(result["problemas"] or result["tentativas_em_aberto"])
+    if action == "reverter" and "confirmacao" in result and result.get("itens"):
+        return any(
+            item.get("estado") not in (None, "confirmada", "recuperada")
+            for item in result["itens"]
+        )
+    if action == "recuperar":
+        return any(item["estado"] == "intervencao" for item in result["itens"])
+    return False
 
 
 def _migration_report(args):
@@ -470,10 +788,34 @@ def main():
                 sys.stdout.reconfigure(encoding="utf-8")
                 write_report(_classification_report(db, args), sys.stdout, args.formato)
                 return 0
+            if args.comando == "exclusoes":
+                if args.formato != "json":
+                    raise ValueError("Os comandos de exclusão respondem em JSON.")
+                sys.stdout.reconfigure(encoding="utf-8")
+                write_report(_deletions_report(db, args), sys.stdout, "json")
+                return 0
             if args.comando == "raizes":
                 sys.stdout.reconfigure(encoding="utf-8")
                 write_report(_roots_report(db, args), sys.stdout, "json")
                 return 0
+            if args.comando == "execucao":
+                if args.formato != "json":
+                    raise ValueError("Os comandos de execução respondem em JSON.")
+                sys.stdout.reconfigure(encoding="utf-8")
+                result = _execution_report(db, args)
+                write_report(result, sys.stdout, "json")
+                return int(_execution_failed(args.acao_execucao, result))
+            if args.comando == "conferencia":
+                if args.formato != "json":
+                    raise ValueError("Os comandos de conferência respondem em JSON.")
+                sys.stdout.reconfigure(encoding="utf-8")
+                result = _transfer_report(db, args)
+                write_report(result, sys.stdout, "json")
+                # Código 1 quando a conferência acusa problema ou fica incompleta.
+                return int(
+                    args.acao_conferencia in ("pastas", "varreduras", "lote")
+                    and (result["problemas"] > 0 or result["conclusao"] != "completa")
+                )
             if args.comando in PLANNING:
                 if args.formato != "json":
                     raise ValueError("Os comandos de simulação respondem em JSON.")
@@ -508,11 +850,16 @@ def main():
         )
         return 1
     except KeyboardInterrupt:
-        message = (
-            "Operação interrompida. Use laboratorio-migracao recuperar."
-            if args.comando == "laboratorio-migracao"
-            else "Operação interrompida. Use retomar se houver uma varredura pendente."
-        )
+        if args.comando == "laboratorio-migracao":
+            message = "Operação interrompida. Use laboratorio-migracao recuperar."
+        elif args.comando == "execucao":
+            message = (
+                "Lote interrompido. Use execucao recuperar e depois execucao retomar."
+            )
+        else:
+            message = (
+                "Operação interrompida. Use retomar se houver uma varredura pendente."
+            )
         print(message, file=sys.stderr)
         return 130
     return 0
