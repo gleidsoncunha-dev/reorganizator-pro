@@ -1,5 +1,6 @@
 """Diálogos da interface. A janela recebe uma instância e os testes a substituem."""
 
+from html import escape
 from pathlib import Path
 
 from PySide6.QtWidgets import (
@@ -96,6 +97,28 @@ class Dialogs:
     def export_options(self):
         dialog = ExportDialog(self.parent)
         return dialog.options() if dialog.exec() == QDialog.Accepted else None
+
+    def recovery(self, root):
+        dialog = RecoveryDialog(root, self.parent)
+        return dialog.values() if dialog.exec() == QDialog.Accepted else None
+
+    def synchronization(self, path):
+        """Pergunta se a pasta é sincronizada. ``None`` quando cancelado."""
+        box = QMessageBox(
+            QMessageBox.Question,
+            "Declarar sincronização",
+            f"{path}\n\nHá pastas temporárias do Google Drive acima desta pasta, mas "
+            "a configuração do cliente não a identifica. Ela é sincronizada pelo "
+            "Google Drive?",
+            parent=self.parent,
+        )
+        synced = box.addButton("É &sincronizada", QMessageBox.YesRole)
+        local = box.addButton("&Não é sincronizada", QMessageBox.NoRole)
+        cancel = box.addButton("Cancelar", QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return {synced: True, local: False}.get(box.clickedButton())
 
 
 def _buttons(dialog, accept):
@@ -254,6 +277,50 @@ class ExportDialog(QDialog):
     def options(self):
         output = self.output.text().strip()
         return self.kind.currentData(), Path(output) if output else None
+
+
+class RecoveryDialog(QDialog):
+    """Autorização de execução na raiz, com a forma de recuperação (SPEC §8.2)."""
+
+    def __init__(self, root, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Autorizar execução na raiz")
+        layout = QVBoxLayout(self)
+        note = QLabel(
+            f"<b>{escape(root['caminho'])}</b><br>"
+            "Com a autorização, planos aprovados poderão criar pastas, mover, "
+            "renomear e enviar itens à Lixeira dentro desta raiz. Nada é apagado em "
+            "definitivo. A autorização vale enquanto o perfil, a conta do Drive e a "
+            "pasta continuarem os mesmos."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        form = QFormLayout()
+        self.method = QComboBox()
+        self.method.addItem("Backup independente", "backup_independente")
+        if root["perfil"] == "drive_espelho":
+            self.method.addItem("Lixeira do Google Drive", "lixeira_drive")
+        self.method.addItem("Outra forma (descreva)", "outro")
+        form.addRow("Como recuperar os &arquivos", self.method)
+        self.note = QLineEdit()
+        self.note.setAccessibleName("Descrição da forma de recuperação")
+        self.note.setMinimumWidth(420)
+        form.addRow("&Descrição", self.note)
+        layout.addLayout(form)
+        self.warning = QLabel()
+        self.warning.setWordWrap(True)
+        layout.addWidget(self.warning)
+        layout.addWidget(_buttons(self, "Autorizar"))
+
+    def accept(self):
+        if self.method.currentData() == "outro" and not self.note.text().strip():
+            self.warning.setText("Descreva a forma de recuperação.")
+            self.note.setFocus()
+            return
+        super().accept()
+
+    def values(self):
+        return self.method.currentData(), self.note.text().strip() or None
 
 
 class CorrectionDialog(QDialog):

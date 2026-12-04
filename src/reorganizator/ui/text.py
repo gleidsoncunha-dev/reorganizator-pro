@@ -54,6 +54,43 @@ LABELS = {
     "versoes": "Famílias de versões",
     "pastas_possiveis": "Possíveis pastas duplicadas",
     "residuos": "Resíduos",
+    # Perfil do volume e execução por raiz
+    "ntfs_local": "NTFS local",
+    "drive_espelho": "Espelho do Google Drive",
+    "drive_streaming": "Streaming do Google Drive",
+    "somente_leitura": "Somente leitura",
+    "nao_autorizada": "Não autorizada",
+    "autorizada": "Autorizada",
+    "revogada": "Revogada",
+    "invalidada": "Autorização invalidada",
+    "backup_independente": "Backup independente",
+    "lixeira_drive": "Lixeira do Google Drive",
+    "outro": "Outra forma",
+}
+
+PROFILE_REASONS = {
+    "ntfs_local": "Volume NTFS local fixo",
+    "espelho_meu_drive": "Meu Drive espelhado, pela configuração do cliente",
+    "pasta_sincronizada_pelo_drive": "Pasta do computador sincronizada pelo Drive",
+    "declarada_pelo_operador": "Sincronização declarada pelo operador",
+    "drive_streaming": "Unidade virtual do Drive em streaming",
+    "unidade_de_rede": "Unidade de rede",
+    "unidade_removivel": "Unidade removível",
+    "tipo_de_unidade_sem_suporte": "Tipo de unidade sem suporte",
+    "sistema_de_arquivos_sem_identidade": "Sistema de arquivos sem identidade de arquivo",
+    "volume_sem_nome": "Unidade sem volume próprio, como SUBST",
+}
+
+ROOT_PROBLEMS = {
+    "perfil_drive_streaming": "streaming do Drive só permite leitura",
+    "perfil_somente_leitura": "o volume só permite leitura",
+    "contem_pasta_sincronizada": (
+        "a pasta contém uma pasta sincronizada pelo Drive. Escolha o espelho ou "
+        "uma pasta fora dele"
+    ),
+    "sincronizacao_a_declarar": (
+        "há pastas temporárias do Drive acima dela. Informe se é sincronizada"
+    ),
 }
 
 REASONS = {

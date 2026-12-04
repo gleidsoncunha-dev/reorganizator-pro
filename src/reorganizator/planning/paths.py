@@ -19,15 +19,6 @@ def utf16_units(text):
     return len(text.encode("utf-16-le")) // 2
 
 
-def windows_key(path):
-    """Chave de comparação sem diferenciar caixa, como o Win32 em nomes NTFS.
-
-    O Windows converte cada unidade para maiúscula, sem normalização Unicode e
-    sem expandir caracteres como ``ß``.
-    """
-    return "".join(upper if len(upper := char.upper()) == 1 else char for char in path)
-
-
 def loose_key(path):
     """Chave tolerante usada apenas como alerta complementar."""
     return unicodedata.normalize("NFKC", path).casefold()

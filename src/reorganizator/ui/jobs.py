@@ -1,16 +1,18 @@
 """Tarefas de trabalho chamadas pela interface, sem dependência de Qt.
 
 Cada função recebe a conexão da thread de trabalho como primeiro argumento.
-Nenhuma delas cria, move, renomeia ou altera itens na origem ou no destino.
+Nenhuma delas cria, move, renomeia ou altera itens na origem ou no destino. As
+tarefas de raiz só gravam no catálogo.
 """
 
 import time
 
+from .. import roots
 from ..catalog import transaction
 from ..classification.config import load_revision
 from ..classification.service import classify_inventory
 from ..exports import export_plan
-from ..inventory import import_map, resume_scan, start_scan
+from ..inventory import import_map, register_root_path, resume_scan, start_scan
 from ..planning import simulation
 from ..planning.duplicates import duplicate_report
 from ..reports import inventory_report
@@ -69,6 +71,37 @@ def resume(db, *, stop_event, report=None):
     if row is None:
         raise ValueError("Não há varredura pendente neste catálogo.")
     return _run_scan(db, row["id"], stop_event, report)
+
+
+def detect_root(_db, path):
+    """Perfil do volume da pasta escolhida, para a confirmação na tela."""
+    return roots.detect_profile(path)
+
+
+def list_roots(db):
+    return roots.list_roots(db)
+
+
+def register_root(db, path):
+    return roots.get_root(db, register_root_path(db, path))
+
+
+def refresh_root(db, root_id):
+    return roots.refresh_root(db, root_id)
+
+
+def authorize_root(db, root_id, recovery, note=None):
+    return roots.authorize_execution(
+        db, root_id, recovery=recovery, note=note, operator=operator_name()
+    )
+
+
+def revoke_root(db, root_id):
+    return roots.revoke_execution(db, root_id, operator=operator_name())
+
+
+def declare_root(db, root_id, synchronized):
+    return roots.declare_sync(db, root_id, synchronized, operator=operator_name())
 
 
 def import_txt(db, path, encoding=None):

@@ -554,3 +554,48 @@ def test_window_fits_high_dpi_workspace_and_scrolls_dashboard_by_keyboard(
     assert area.hasFocus() and area.grab().toImage() != normal
     qtbot.keyClick(area, Qt.Key.Key_PageDown)
     qtbot.waitUntil(lambda: bar.value() > 0, timeout=2000)
+
+
+def test_settings_register_authorize_and_revoke_a_root(qtbot, tmp_path, monkeypatch):
+    from reorganizator import roots
+
+    monkeypatch.setattr(roots, "drive_mirrors", lambda config_directory=None: [])
+
+    class RootDialogs(StubDialogs):
+        def recovery(self, root):
+            self.recovery_root = root
+            return "outro", "Cópia em disco externo"
+
+        def synchronization(self, path):
+            return None
+
+    source = tmp_path / "origem"
+    source.mkdir()
+    (source / "nota.txt").write_bytes(b"x")
+    dialogs = RootDialogs(directory=source)
+    window = _window(qtbot, tmp_path, dialogs)
+    page = window.settings
+
+    window.scan()
+    qtbot.waitUntil(lambda: bool(dialogs.confirmations), timeout=10000)
+    assert "Perfil: NTFS local" in dialogs.confirmations[0]
+    _idle(qtbot, window)
+    qtbot.waitUntil(lambda: len(page.root_rows) == 1, timeout=10000)
+    assert page.root_rows[0]["execucao"] == "nao_autorizada"
+
+    page.roots.selectRow(0)
+    assert page.root_buttons["autorizar"].isEnabled()
+    assert not page.root_buttons["revogar"].isEnabled()
+    page.root_buttons["autorizar"].click()
+    qtbot.waitUntil(
+        lambda: page.root_rows and page.root_rows[0]["execucao"] == "autorizada",
+        timeout=10000,
+    )
+    assert dialogs.recovery_root["caminho"] == str(source)
+    assert "Cópia em disco externo" in page.root_details.text()
+    assert not page.root_buttons["autorizar"].isEnabled()
+
+    page.root_buttons["revogar"].click()
+    qtbot.waitUntil(lambda: page.root_rows[0]["execucao"] == "revogada", timeout=10000)
+    assert not dialogs.errors
+    assert sorted(path.name for path in source.iterdir()) == ["nota.txt"]

@@ -37,6 +37,15 @@ def valid_component(name):
     )
 
 
+def windows_key(path):
+    """Chave de comparação sem diferenciar caixa, como o Win32 em nomes NTFS.
+
+    O Windows converte cada unidade para maiúscula, sem normalização Unicode e
+    sem expandir caracteres como ``ß``.
+    """
+    return "".join(upper if len(upper := char.upper()) == 1 else char for char in path)
+
+
 def local_path(value):
     path = Path(value).absolute()
     if not re.fullmatch(r"[A-Za-z]:\\", path.anchor) or not all(
@@ -49,10 +58,14 @@ def local_path(value):
 def _error_from_windows(error, *, strict_missing=False):
     code = error.winerror
     if code in (2, 3) or (not strict_missing and code in (15, 21, 53, 55, 64, 1167)):
-        return FileNotFoundError(errno.ENOENT, "Caminho indisponível.")
-    if code == 5:
-        return PermissionError(errno.EACCES, "Acesso negado.")
-    return OSError(errno.EIO, "Falha no acesso aos metadados do Windows.")
+        result = FileNotFoundError(errno.ENOENT, "Caminho indisponível.")
+    elif code == 5:
+        result = PermissionError(errno.EACCES, "Acesso negado.")
+    else:
+        result = OSError(errno.EIO, "Falha no acesso aos metadados do Windows.")
+    # O executor registra o código original, por exemplo 32 para arquivo em uso.
+    result.windows_code = code
+    return result
 
 
 @contextmanager
@@ -219,6 +232,44 @@ def drive_fs_label(path):
     except pywintypes.error:
         return None
     return f"drivefs:{label}" if label else None
+
+
+_DRIVE_TYPES = {
+    win32con.DRIVE_FIXED: "fixa",
+    win32con.DRIVE_REMOTE: "rede",
+    win32con.DRIVE_REMOVABLE: "removivel",
+}
+
+
+def volume_facts(path):
+    """Fatos do volume que determinam o perfil da raiz, sem abrir arquivos.
+
+    Retorna o tipo da unidade, o sistema de arquivos, os indicadores, o rótulo e
+    o nome do volume (``\\\\?\\Volume{GUID}\\``). Campos que o Windows não
+    informa ficam ``None``. Unidades criadas por ``SUBST`` não têm nome de volume.
+    """
+    anchor = path.anchor
+    facts = {
+        "tipo_unidade": _DRIVE_TYPES.get(win32file.GetDriveType(anchor), "outra"),
+        "sistema_arquivos": None,
+        "indicadores": 0,
+        "rotulo": None,
+        "volume": None,
+    }
+    try:
+        label, _, _, flags, file_system = win32api.GetVolumeInformation(anchor)
+    except pywintypes.error:
+        return facts
+    facts.update(sistema_arquivos=file_system, indicadores=flags, rotulo=label or None)
+    try:
+        facts["volume"] = win32file.GetVolumeNameForVolumeMountPoint(anchor) or None
+    except pywintypes.error:
+        pass
+    return facts
+
+
+def is_drive_fs(file_system, flags):
+    return _drive_fs(file_system, flags)
 
 
 def drive_fs_handle(handle):
