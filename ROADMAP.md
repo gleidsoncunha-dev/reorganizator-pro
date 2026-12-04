@@ -598,3 +598,86 @@ incremento 7, junto com a interface.
 
 **Próximo passo.** Incremento 4: exclusão para a Lixeira, restauração e
 sugestões de exclusão (EXE-03).
+
+## Etapa 9 · incremento 4 · exclusão pela Lixeira · 4 de dezembro de 2026
+
+- **Lixeira.** `recycle.py` envia um arquivo ou uma pasta vazia à Lixeira pelo
+  `IFileOperation` do Windows, chamado por ctypes, com `FOFX_RECYCLEONDELETE` e
+  `FOFX_EARLYFAILURE`. O receptor de progresso também é ctypes, porque o
+  pywin32 não registra a interface. Imediatamente antes da exclusão, ele cancela
+  se o Windows indicar que não vai reciclar o item (sem
+  `TSF_DELETE_RECYCLE_IF_POSSIBLE`) e roda a última conferência do executor. O
+  item recusado fica no lugar. O receptor devolve a entrada `$R` criada, e o
+  índice `$I` é lido para conferir o caminho original. Nada é excluído
+  definitivamente.
+- **Capacidade.** Antes do envio, o executor lê no registro do usuário a
+  configuração da Lixeira do volume (`BitBucket\Volume`). Lixeira desligada vira
+  `lixeira_desativada`, e item maior que o máximo vira `maior_que_a_lixeira`. As
+  duas conferências rodam na prévia e de novo antes da escrita.
+- **Migração 012.** Cria `deletions`, `deletion_conflicts` e
+  `deletion_reviews`. Acrescenta a impressão digital das exclusões em `plans` e
+  a exclusão e a aprovação dela em `execution_items` e no `journal`. O journal
+  também ganhou a coluna `recycle_entry`. Na exclusão, o destino é a pasta da
+  Lixeira do usuário no volume, e a identidade do pai é a da raiz do volume.
+- **Sugestões.** `planning/deletions.py` sugere resíduos pelos padrões da
+  revisão de regras do plano, cópias exatas pelo SHA-256 já calculado em
+  `duplicidades --calcular-hash` e pastas cujo conteúdo conhecido sai inteiro
+  com as demais operações e exclusões, das mais fundas para as mais rasas. A
+  cópia exata só é sugerida dentro do mesmo cliente. Fica a que o plano
+  organiza e, depois dela, a mais rasa. O operador também marca itens com
+  motivo escrito. Sugerir nunca aprova.
+- **Revalidação e aprovação.** Cada exclusão tem conflitos, situação e
+  impressão digital próprios, recalculados junto com o plano sem mudar a
+  revisão das movimentações. Bloqueiam: item com movimento ou dentro de pasta
+  movida, pasta que recebe itens do plano, conteúdo que permanece, item da
+  política de exclusões, cópia não confirmada, alterada ou também excluída, e
+  resíduo que não casa mais com o padrão. A aprovação é separada da das
+  movimentações, com a lista, os bytes e a contagem por motivo, e um código
+  `revisao_exclusoes`. Rejeitar uma exclusão revalida as demais.
+- **Executor.** As exclusões aprovadas entram no lote depois dos movimentos:
+  arquivos primeiro e depois pastas, das mais fundas para as mais rasas. Uma
+  seleção só de operações não leva exclusões. Antes da intenção e de novo
+  dentro do receptor, o executor confere a identidade do item e, na cópia
+  exata, a cópia mantida onde ela estiver agora, inclusive no destino já
+  movido pelo lote. A pasta só vai se a enumeração a encontrar vazia
+  (`pasta_nao_vazia`). Se um filho chegar entre a enumeração e o envio, a
+  entrada fica em `intervencao` com `pasta_recebeu_filho`. No espelho, a prévia
+  mostra o risco `exclusao_no_espelho`.
+- **Recuperação e reversão.** Origem intacta vira `nao_executada`. Origem
+  ausente com a entrada achada na Lixeira, pelo journal ou pelo índice, vira
+  `recuperada`. A reversão restaura renomeando a entrada pelo handle, sem
+  substituir, só se a entrada continuar com a mesma identidade, o índice
+  apontar para o caminho original, a pasta de origem for a mesma e o caminho
+  estiver livre. Depois apaga o índice `$I`, que não guarda conteúdo. Entrada
+  que saiu da Lixeira fica `lixeira_esvaziada`, e a prévia da reversão avisa.
+- **CLI.** `exclusoes sugerir | marcar | listar | aprovar | rejeitar` e
+  `--exclusoes` em `execucao previa` e `execucao executar`. O verificador de
+  instalação passou a conferir a migração 012. A interface fica para o
+  incremento 7.
+
+**Versão.** `0.2.0.dev4`.
+
+**Validação.** 155 testes aprovados, 12 deles novos em
+`tests/test_deletions.py`: sugestão de resíduo, cópia exata e três pastas que
+esvaziam, sem duplicar ao repetir; aprovação separada, código errado, seleção
+só de movimentações e rejeição que bloqueia as pastas da cópia; marcação com
+motivo; lote com exclusões depois dos movimentos, entradas no journal e índice
+conferido, e restauração até a árvore original sem deixar entrada nem índice;
+pasta que recebe um filho antes do envio; capacidade menor que o item, Lixeira
+desligada e recusa do Windows na hora, com o item no lugar; item alterado
+dentro do receptor do shell; cópia mantida alterada no destino; restauração
+recusada depois de a entrada sair da Lixeira; interrupção antes e depois do
+envio, recuperação, retomada e reversão; CLI completa. Os testes usam a
+Lixeira real do usuário com arquivos fictícios e apagam ao final as entradas
+que criaram, conferindo antes que o índice aponta para a pasta temporária do
+teste. A suíte completa rodou como usuário comum
+(`runas /trustlevel:0x20000`). Ruff aprovou lint e formatação.
+
+**Limitações.** A recusa do Windows para um item grande demais para a Lixeira
+foi testada simulando a recusa. O caso real, num volume com Lixeira pequena,
+ainda não foi reproduzido. A configuração de capacidade do registro é
+conferida antes e cobre o caso comum. `origem_ja_transferida` fica bloqueada
+com `conferencia_indisponivel` até a conferência de transferência do
+incremento 5.
+
+**Próximo passo.** Incremento 5: conferência de transferência (EXE-06).

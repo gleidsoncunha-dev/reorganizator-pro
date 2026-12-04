@@ -149,8 +149,12 @@ def test_older_catalogs_do_not_gain_listing_evidence_and_sources_must_match(tmp_
             "execution_items",
             "journal",
             "executions",
+            "deletion_conflicts",
+            "deletion_reviews",
+            "deletions",
         ):
             db.execute(f"DROP TABLE {table}")
+        db.execute("ALTER TABLE plans DROP COLUMN deletion_fingerprint")
         db.execute("ALTER TABLE scan_runs DROP COLUMN root_profile")
         db.execute("ALTER TABLE scan_runs DROP COLUMN root_id")
         db.execute("DROP TABLE root_authorizations")

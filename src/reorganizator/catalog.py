@@ -28,6 +28,7 @@ _MIGRATIONS = (
     "009_drive_scope.sql",
     "010_roots.sql",
     "011_executions.sql",
+    "012_deletions.sql",
 )
 
 

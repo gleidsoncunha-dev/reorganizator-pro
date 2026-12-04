@@ -182,11 +182,56 @@ def _parser():
     export_parser.add_argument(
         "--saida", type=Path, help="Arquivo novo em pasta local protegida"
     )
+    _deletions_parser(commands)
     _roots_parser(commands)
     _execution_parser(commands)
     if lab_available():
         _lab_parser(commands)
     return parser
+
+
+def _deletions_parser(commands):
+    deletions = commands.add_parser(
+        "exclusoes", help="Sugerir, marcar e aprovar exclusões pela Lixeira"
+    )
+    actions = deletions.add_subparsers(dest="acao_exclusao", required=True)
+    suggest = actions.add_parser(
+        "sugerir", help="Sugerir resíduos, cópias exatas e pastas que ficam vazias"
+    )
+    suggest.add_argument("id", type=int, help="ID do plano")
+    mark = actions.add_parser(
+        "marcar", help="Marcar arquivos ou pastas para exclusão, com motivo"
+    )
+    mark.add_argument("id", type=int, help="ID do plano")
+    mark.add_argument(
+        "--caminho",
+        action="append",
+        required=True,
+        help="Caminho relativo à raiz de origem. Repita para marcar vários",
+    )
+    mark.add_argument("--nota", required=True, help="Motivo da exclusão")
+    listing = actions.add_parser("listar", help="Consultar as exclusões do plano")
+    listing.add_argument("id", type=int, help="ID do plano")
+    listing.add_argument("--limite", type=int, default=50)
+    listing.add_argument("--apos", type=int, default=0)
+    listing.add_argument("--situacao", choices=SITUATIONS)
+    for name, text in (
+        ("aprovar", "Aprovar exclusões liberadas, separado das movimentações"),
+        ("rejeitar", "Rejeitar exclusões do plano"),
+    ):
+        review = actions.add_parser(name, help=text)
+        review.add_argument("id", type=int, help="ID do plano")
+        selection = review.add_mutually_exclusive_group(required=True)
+        selection.add_argument(
+            "--exclusoes", type=_ids, help="IDs separados por vírgula"
+        )
+        selection.add_argument("--todas", action="store_true")
+        if name == "aprovar":
+            review.add_argument(
+                "--confirmar",
+                metavar="REVISAO_EXCLUSOES",
+                help="Código revisao_exclusoes exibido na prévia",
+            )
 
 
 def _roots_parser(commands):
@@ -238,6 +283,11 @@ def _execution_parser(commands):
         batch = actions.add_parser(name, help=text)
         batch.add_argument("plano", type=int, help="ID do plano")
         batch.add_argument("--operacoes", type=_ids, help="IDs separados por vírgula")
+        batch.add_argument(
+            "--exclusoes",
+            type=_ids,
+            help="IDs de exclusões aprovadas. Sem --operacoes, entram todas",
+        )
         batch.add_argument(
             "--limite", type=int, default=500, help="Operações por lote (até 5000)"
         )
@@ -429,6 +479,28 @@ def _classification_report(db, args):
     )
 
 
+def _deletions_report(db, args):
+    from .planning import deletions
+
+    action = args.acao_exclusao
+    if action == "sugerir":
+        return deletions.suggest(db, args.id, operator=_operator())
+    if action == "marcar":
+        return deletions.mark(
+            db, args.id, args.caminho, note=args.nota, operator=_operator()
+        )
+    if action == "listar":
+        return deletions.deletion_page(
+            db, args.id, after=args.apos, limit=args.limite, situation=args.situacao
+        )
+    selected = None if args.todas else args.exclusoes
+    if action == "aprovar":
+        return deletions.approve(
+            db, args.id, selected, confirm=args.confirmar, operator=_operator()
+        )
+    return deletions.reject(db, args.id, selected, operator=_operator())
+
+
 def _roots_report(db, args):
     from . import roots
     from .inventory import register_root_path
@@ -462,7 +534,13 @@ def _execution_report(db, args):
 
     action = args.acao_execucao
     if action == "previa":
-        return execution.preview(db, args.plano, args.operacoes, limit=args.limite)
+        return execution.preview(
+            db,
+            args.plano,
+            args.operacoes,
+            limit=args.limite,
+            deletion_ids=args.exclusoes,
+        )
     if action == "executar":
         return execution.execute(
             db,
@@ -472,6 +550,7 @@ def _execution_report(db, args):
             operator=_operator(),
             limit=args.limite,
             no_pending_uploads=args.sem_envios_pendentes,
+            deletion_ids=args.exclusoes,
         )
     if action == "retomar":
         return execution.resume(
@@ -580,6 +659,12 @@ def main():
             if args.comando in ("classificar", "revisar", "sugestoes", "duplicidades"):
                 sys.stdout.reconfigure(encoding="utf-8")
                 write_report(_classification_report(db, args), sys.stdout, args.formato)
+                return 0
+            if args.comando == "exclusoes":
+                if args.formato != "json":
+                    raise ValueError("Os comandos de exclusão respondem em JSON.")
+                sys.stdout.reconfigure(encoding="utf-8")
+                write_report(_deletions_report(db, args), sys.stdout, "json")
                 return 0
             if args.comando == "raizes":
                 sys.stdout.reconfigure(encoding="utf-8")
