@@ -433,8 +433,8 @@ def _deleted(db, deletion_id):
 
 
 _DELETION_CANDIDATES = """
-    SELECT d.id, d.path, d.kind, d.reason, d.kept, d.bytes, d.state, d.fingerprint,
-           d.source_token, i.fingerprint AS item_fingerprint,
+    SELECT d.id, d.path, d.kind, d.reason, d.kept, d.evidence, d.bytes, d.state,
+           d.fingerprint, d.source_token, i.fingerprint AS item_fingerprint,
            r.id AS approval_id, r.action AS review_action,
            r.deletion_fingerprint AS reviewed_fingerprint
     FROM deletions AS d
@@ -719,6 +719,11 @@ def _build(
                 "deletion_approval_id": row["approval_id"],
                 "reason": row["reason"],
                 "kept": row["kept"],
+                "transferred": (
+                    json.loads(row["evidence"])["destino"]
+                    if row["reason"] == "origem_ja_transferida"
+                    else None
+                ),
             }
         )
 
@@ -806,6 +811,8 @@ def _item_view(item):
         view["motivo"] = item["reason"]
         if item["kept"] is not None:
             view["copia_mantida"] = item["kept"]
+        if item.get("transferred") is not None:
+            view["destino_conferido"] = item["transferred"]
     return view
 
 
@@ -883,6 +890,7 @@ def _write_manifest(
                         "exclusao": item["deletion_id"],
                         "motivo": item["reason"],
                         "copia_mantida": item["kept"],
+                        "destino_conferido": item.get("transferred"),
                     }
                     if item["kind"] in _DELETES
                     else {}
@@ -1715,7 +1723,7 @@ def _kept_check(db, item):
     """
     row = db.execute(
         """
-        SELECT d.reason, d.kept, d.plan_id, p.source_root, i.fingerprint
+        SELECT d.reason, d.kept, d.evidence, d.plan_id, p.source_root, i.fingerprint
         FROM deletions AS d
         JOIN plans AS p ON p.id = d.plan_id
         LEFT JOIN items AS i ON i.run_id = p.inventory_id AND i.path = d.kept
@@ -1723,6 +1731,8 @@ def _kept_check(db, item):
         """,
         (item["deletion_id"],),
     ).fetchone()
+    if row["reason"] == "origem_ja_transferida":
+        return _transferred_check(json.loads(row["evidence"]))
     if row["reason"] != "copia_exata":
         return None
     location, expected = None, row["fingerprint"]
@@ -1757,6 +1767,28 @@ def _kept_check(db, item):
             raise Refused("copia_mantida_ausente") from None
         if not _same_item(observed, expected, False):
             raise Refused("copia_mantida_alterada")
+
+    return check
+
+
+def _transferred_check(evidence):
+    """Conferência da cópia no destino de uma ``origem_ja_transferida``.
+
+    A cópia precisa continuar com a impressão digital exata da conferência de
+    transferência, que comprovou o SHA-256 igual.
+    """
+    location = local_path(evidence["destino"])
+    expected = evidence["destino_impressao"]
+
+    def check():
+        try:
+            observed = _item_identity(location, False)
+        except Refused:
+            raise Refused("destino_alterado") from None
+        except OSError:
+            raise Refused("destino_ausente") from None
+        if observed != expected:
+            raise Refused("destino_alterado")
 
     return check
 
