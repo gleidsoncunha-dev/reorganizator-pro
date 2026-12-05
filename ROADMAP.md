@@ -13,7 +13,7 @@
 | 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
 | 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. Itens só na nuvem, referências nativas, atalho do Drive e queda da conexão verificados em `0.1.0.dev13`. O atalho do Drive é indistinguível de um arquivo pelo Windows. Encerramento do cliente no meio da varredura e comparação entre sessões do cliente em `0.1.0.dev14`. Movimentação de itens só na nuvem, nativos e atalhos fica para a liberação da migração, fora da `0.1.0`. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Instalador `0.1.0rc1` com conferência de componentes e licenças e smoke aprovado na estação de desenvolvimento. Máquina limpa pendente. |
-| 9 Execução em pastas reais | Raízes de execução, plano executável com criação de pastas, movimento de arquivos e pastas, transferência entre volumes, exclusão para a Lixeira, reversão, recuperação e conferência de transferência, na CLI e na interface. | EXE-01 a EXE-07 em árvores fictícias e na pasta de teste do espelho do Drive. DIST-01 repetido com a `0.2.0`. | Especificada na versão documental 0.2. Incrementos 1 a 6 implementados em `0.2.0.dev6` (CLI). Faltam interface e homologação no espelho. |
+| 9 Execução em pastas reais | Raízes de execução, plano executável com criação de pastas, movimento de arquivos e pastas, transferência entre volumes, exclusão para a Lixeira, reversão, recuperação e conferência de transferência, na CLI e na interface. | EXE-01 a EXE-07 em árvores fictícias e na pasta de teste do espelho do Drive. DIST-01 repetido com a `0.2.0`. | Especificada na versão documental 0.2. Incrementos 1 a 7 implementados em `0.2.0.dev7`, na CLI e na interface. Falta a homologação no espelho. |
 
 A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco. A execução em pastas reais é o marco `0.2.0` (etapa 9).
 
@@ -840,3 +840,73 @@ a cópia. Transferência entre contas do Drive fica bloqueada. A interface fica
 para o incremento 7.
 
 **Próximo passo.** Incremento 7: execução na interface.
+
+## Etapa 9 · incremento 7 · execução na interface · 5 de dezembro de 2026
+
+Branch `etapa-9-interface`, sobre `especificacao-execucao-real` (PR #12), que
+já recebeu o incremento 6 (PR #18).
+
+- **Aba Execução.** Fica entre Operações e Conferência e usa as mesmas funções
+  da CLI, pela conexão de trabalho.
+  - **Exclusões.** Sugerir, marcar com motivo, aprovar a seleção ou todas e
+    rejeitar a seleção. A aprovação mostra a lista e o volume para a Lixeira
+    antes de gravar e é separada das movimentações (SPEC §8.5).
+  - **Prévia e execução do lote.** Mostra contagens por tipo, bytes, itens
+    dentro das pastas movidas, transferências entre volumes com o espaço livre
+    no destino, o que vai para a Lixeira por motivo, riscos, bloqueadas, o que
+    fica para o próximo lote e o código de confirmação. Só executa depois da
+    confirmação. No espelho do Drive, pede também a confirmação de que não há
+    envios pendentes. O tamanho do lote vai de 1 a 5.000 (padrão 500).
+  - **Pausar e cancelar.** Ficam ativos só durante o lote e agem antes da
+    próxima operação: a em curso sempre termina. Pausar usa o mesmo sinal da
+    varredura, então fechar a janela também pausa. O andamento mostra quantos
+    itens já começaram.
+  - **Lotes executados.** Tabela por plano com estado, concluídas, bloqueadas,
+    falhas, pendentes, revertidas, tentativas em aberto e sincronização. Os
+    detalhes trazem operador, horários, manifesto, itens não executados com o
+    motivo e as 50 primeiras entradas do journal. Os botões do lote
+    selecionado seguem o estado dele: retomar e cancelar para lote pausado ou
+    interrompido; recuperar com tentativas em aberto; reverter, com prévia e
+    código, para lote encerrado ou pausado; registrar a sincronização só no
+    espelho; conferir a transferência.
+- **Aba Conferência.** Confere duas pastas quaisquer (varre as duas) ou o lote
+  escolhido na aba Execução. Lista as conferências, mostra o resumo por
+  resultado com volume e pendências, pagina os itens com filtro por resultado,
+  exporta em CSV, JSON ou XLSX e sugere, no plano escolhido, a exclusão da
+  origem já transferida, que ainda precisa de aprovação.
+- **Janela.** O aviso do topo diz que só a aba Execução escreve no disco.
+  `Ctrl+1` a `Ctrl+7` trocam de aba. As fileiras de botões cabem a 200% (940 ×
+  490 lógicos) sem rolagem horizontal, conferido por captura. Os atalhos com
+  Alt não repetem letras na mesma aba nem as do seletor de contexto.
+- **Fora da interface.** `ui/jobs.py` ganhou as tarefas de exclusão, lote e
+  conferência. O controle do lote junta pausa, cancelamento e andamento no
+  `control` do executor. Nenhuma regra nova no domínio.
+
+**Versão.** `0.2.0.dev7`.
+
+**Validação.** 4 testes novos em `tests/test_execution_interface.py`, todos
+pela janela em modo `offscreen`:
+- exclusões sugeridas e aprovadas com a lista na prévia, lote executado com
+  movimentos e envio à Lixeira, conferência do lote sem problemas na aba
+  Conferência e reversão que devolve a árvore original;
+- pausa e cancelamento clicados durante o lote, parametrizados: só o primeiro
+  item é executado; o pausado retoma até concluir, e o cancelado fica com o
+  resto cancelado e é revertido até a árvore original;
+- conferência entre duas pastas com igual, diferente, ausente e só no destino,
+  filtro por resultado e exportação CSV, sem alterar as pastas.
+
+Os testes de interface anteriores continuam aprovados com as duas abas novas.
+Suíte completa: 169 testes aprovados e 7 pulados, rodando como usuário comum
+(`runas /trustlevel:0x20000`). Os pulados são os de `tests/test_volumes.py`,
+que precisam do segundo volume NTFS. O incremento não altera a transferência
+entre volumes, aprovada no incremento 6. Ruff aprovou lint e formatação. O
+repositório segue sem CI ou deploy: a validação é local.
+
+**Limitações.** O manual do usuário continua o da `0.1.0`, que não executa. Ele
+será revisto para a `0.2.0`, junto com a homologação. A escolha direta de
+"mover esta pasta inteira" pelo operador e o journal completo paginado na tela
+ficam para depois (a CLI mostra o journal inteiro). A homologação visual em
+escala alta com leitor de tela continua pendente.
+
+**Próximo passo.** Homologação no espelho do Drive (EXE-05), na pasta fictícia
+autorizada, conduzida pelo operador, e depois DIST-01 com a `0.2.0`.

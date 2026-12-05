@@ -1,8 +1,9 @@
 """Tarefas de trabalho chamadas pela interface, sem dependência de Qt.
 
 Cada função recebe a conexão da thread de trabalho como primeiro argumento.
-Nenhuma delas cria, move, renomeia ou altera itens na origem ou no destino. As
-tarefas de raiz só gravam no catálogo.
+Só as tarefas de lote (executar, retomar e reverter) escrevem no disco, e
+apenas pelo executor, em raízes autorizadas e com o código da prévia. As
+demais gravam só no catálogo ou leem metadados.
 """
 
 import time
@@ -192,3 +193,193 @@ def review_suggestions(
         target=KEEP if target is None else target,
         note=note,
     )
+
+
+# Exclusões pela Lixeira (SPEC §8.5) ---------------------------------------------
+
+
+def suggest_deletions(db, plan_id):
+    from ..planning import deletions
+
+    return deletions.suggest(db, plan_id, operator=operator_name())
+
+
+def mark_deletions(db, plan_id, paths, note):
+    from ..planning import deletions
+
+    return deletions.mark(db, plan_id, paths, note=note, operator=operator_name())
+
+
+def deletions_from_check(db, plan_id, check_id):
+    from ..planning import deletions
+
+    return deletions.from_transfer_check(
+        db, plan_id, check_id, operator=operator_name()
+    )
+
+
+def approve_deletions(db, plan_id, deletion_ids, token=None):
+    """Sem ``token``, devolve a prévia com a lista e o volume para a Lixeira."""
+    from ..planning import deletions
+
+    return deletions.approve(
+        db, plan_id, deletion_ids, confirm=token, operator=operator_name()
+    )
+
+
+def reject_deletions(db, plan_id, deletion_ids):
+    from ..planning import deletions
+
+    return deletions.reject(db, plan_id, deletion_ids, operator=operator_name())
+
+
+# Execução do plano (SPEC §8.3 a §8.7) -------------------------------------------
+
+
+def _control(stop_event, cancel_event, report):
+    """Chamado pelo executor antes de cada item do lote.
+
+    Pausar usa o mesmo sinal da varredura, que também é dado ao fechar a
+    janela. A operação em curso sempre termina antes.
+    """
+    started = 0
+    last = 0.0
+
+    def control():
+        nonlocal started, last
+        now = time.monotonic()
+        if report is not None and now - last >= PROGRESS_INTERVAL:
+            last = now
+            report({"iniciados": started})
+        started += 1
+        if cancel_event.is_set():
+            return "cancelar"
+        if stop_event.is_set():
+            return "pausar"
+        return None
+
+    return control
+
+
+def execution_preview(db, plan_id, *, limit):
+    from .. import execution
+
+    return execution.preview(db, plan_id, limit=limit)
+
+
+def execute_batch(
+    db,
+    plan_id,
+    confirm,
+    *,
+    limit,
+    no_pending_uploads,
+    stop_event,
+    cancel_event,
+    report=None,
+):
+    from .. import execution
+
+    return execution.execute(
+        db,
+        plan_id,
+        confirm=confirm,
+        operator=operator_name(),
+        limit=limit,
+        no_pending_uploads=no_pending_uploads,
+        control=_control(stop_event, cancel_event, report),
+    )
+
+
+def resume_batch(
+    db, execution_id, *, no_pending_uploads, stop_event, cancel_event, report=None
+):
+    from .. import execution
+
+    return execution.resume(
+        db,
+        execution_id,
+        operator=operator_name(),
+        no_pending_uploads=no_pending_uploads,
+        control=_control(stop_event, cancel_event, report),
+    )
+
+
+def cancel_batch(db, execution_id):
+    from .. import execution
+
+    return execution.cancel(db, execution_id)
+
+
+def recover_batch(db, execution_id):
+    from .. import execution
+
+    return execution.recover(db, execution_id)
+
+
+def reverse_batch(db, execution_id, confirm=None):
+    """Sem ``confirm``, devolve a prévia da reversão com o código."""
+    from .. import execution
+
+    return execution.reverse(
+        db, execution_id, confirm=confirm, operator=operator_name()
+    )
+
+
+def confirm_sync(db, execution_id, result):
+    from .. import execution
+
+    return execution.confirm_sync(
+        db, execution_id, result=result, operator=operator_name()
+    )
+
+
+def list_batches(db, plan_id):
+    from .. import execution
+
+    return execution.list_executions(db, plan_id)
+
+
+def batch_journal(db, execution_id):
+    from .. import execution
+
+    return execution.journal(db, execution_id)
+
+
+# Conferência de transferência (SPEC §8.8) ---------------------------------------
+
+
+def check_batch(db, execution_id):
+    from .. import transfer
+
+    return transfer.check_execution(db, execution_id)
+
+
+def check_folders(db, source, destination):
+    from .. import transfer
+
+    return transfer.check_folders(db, source, destination)
+
+
+def list_checks(db):
+    from .. import transfer
+
+    return transfer.list_checks(db)
+
+
+def check_summary(db, check_id):
+    from .. import transfer
+
+    return transfer.check_summary(db, check_id)
+
+
+def check_page(db, check_id, *, result=None, after=0, limit=50):
+    from .. import transfer
+
+    return transfer.check_page(db, check_id, after=after, limit=limit, result=result)
+
+
+def export_check(db, check_id, kind, output=None):
+    from ..exports import export_transfer_check
+
+    return export_transfer_check(db, check_id, kind, output)

@@ -66,6 +66,57 @@ LABELS = {
     "backup_independente": "Backup independente",
     "lixeira_drive": "Lixeira do Google Drive",
     "outro": "Outra forma",
+    # Execução: tipos, estados do lote, dos itens e do journal
+    "criar_pasta": "Criar pasta",
+    "mover_arquivo": "Mover arquivo",
+    "mover_pasta": "Mover pasta",
+    "transferir_arquivo": "Transferir arquivo",
+    "excluir_arquivo": "Excluir arquivo",
+    "excluir_pasta_vazia": "Excluir pasta vazia",
+    "pausada": "Pausada",
+    "concluida": "Concluída",
+    "cancelada": "Cancelada",
+    "ja_existia": "Já existia",
+    "falhou": "Falhou",
+    "confirmada": "Confirmada",
+    "recuperada": "Recuperada",
+    "nao_executada": "Não executada",
+    "intervencao": "Intervenção pendente",
+    "nao_se_aplica": "Não se aplica",
+    "divergente": "Divergente",
+    "executar": "Execução",
+    "reverter": "Reversão",
+    # Motivos de exclusão
+    "copia_exata": "Cópia exata",
+    "residuo": "Resíduo",
+    "origem_ja_transferida": "Origem já transferida",
+    "pasta_vazia": "Pasta vazia",
+    "decisao_operador": "Decisão do operador",
+    # Conferência de transferência
+    "pastas": "Entre pastas",
+    "lote": "Por lote",
+    "completa": "Completa",
+    "incompleta": "Incompleta",
+    "presente_igual": "Presente igual",
+    "presente_diferente": "Presente com conteúdo diferente",
+    "ausente_no_destino": "Ausente no destino",
+    "so_no_destino": "Só no destino",
+    "ficou_para_tras": "Ficou para trás",
+    "origem_ainda_presente": "Origem ainda presente",
+    "na_lixeira": "Na Lixeira",
+    "nao_conferido": "Não conferido",
+}
+
+# Riscos da prévia do lote e da reversão.
+RISKS = {
+    "atravessa_sincronizacao": "movimentos que entram ou saem do espelho do Drive",
+    "exclusao_no_espelho": (
+        "exclusões no espelho, que também vão para a lixeira do Drive"
+    ),
+    "restauracao_pela_lixeira_do_windows": (
+        "restauração pela Lixeira do Windows, que pode criar um arquivo novo na "
+        "nuvem. Prefira a lixeira do Drive"
+    ),
 }
 
 PROFILE_REASONS = {
@@ -118,6 +169,22 @@ REASONS = {
     "caminho_absoluto_ou_dispositivo": "Caminho absoluto, de dispositivo ou UNC",
     "segmento_longo": "Segmento longo",
     "componente_vazio": "Componente vazio",
+    # Recusas do executor
+    "arquivo_em_uso": "Arquivo aberto por outro programa",
+    "pasta_em_uso": "Pasta com arquivo aberto",
+    "destino_ocupado": "Destino ocupado",
+    "dependencia_falhou": "Dependência falhou",
+    "raiz_sem_autorizacao": "Raiz sem autorização de execução",
+    "pasta_nao_vazia": "Pasta não está vazia",
+    "subarvore_alterada": "Conteúdo da pasta mudou",
+    "maior_que_a_lixeira": "Maior que a Lixeira",
+    "lixeira_recusou": "Lixeira recusou",
+    "lixeira_esvaziada": "Saiu da Lixeira",
+    "copia_divergente": "Cópia não confere",
+    "acesso_negado": "Acesso negado",
+    "acesso_incerto": "Acesso incerto",
+    "espaco_insuficiente_no_destino": "Espaço insuficiente no destino",
+    "pasta_entre_volumes": "Pasta entre volumes",
 }
 
 
