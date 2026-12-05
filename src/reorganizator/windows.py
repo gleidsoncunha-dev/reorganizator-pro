@@ -168,6 +168,9 @@ _kernel32 = WinDLL("kernel32", use_last_error=True)
 _get_file_information = _kernel32.GetFileInformationByHandleEx
 _get_file_information.argtypes = (HANDLE, DWORD, POINTER(_FileBasicInfo), DWORD)
 _get_file_information.restype = BOOL
+_set_file_information = _kernel32.SetFileInformationByHandle
+_set_file_information.argtypes = (HANDLE, DWORD, POINTER(_FileBasicInfo), DWORD)
+_set_file_information.restype = BOOL
 _get_volume_by_handle = _kernel32.GetVolumeInformationByHandleW
 _get_volume_by_handle.argtypes = (
     HANDLE,
@@ -303,6 +306,25 @@ def file_fingerprint(handle, info):
     size = (high << 32) + low
     fingerprint = f"{directory_identity(info)}:{data.created}:{data.written}:{data.changed}:{attributes}:{size}"
     return fingerprint, (size, modified.astimezone(UTC).isoformat(), attributes)
+
+
+def copy_file_times(source_handle, copy_handle):
+    """Leva à cópia as datas de criação e de modificação exatas da origem.
+
+    ``SetFileTime`` do pywin32 passa por ``pywintypes.Time`` e perde a fração
+    abaixo do milissegundo. Aqui os valores vão em unidades de 100 ns; zero nos
+    demais campos significa "não alterar".
+    """
+    data = _FileBasicInfo()
+    if not _get_file_information(
+        int(source_handle), win32file.FileBasicInfo, byref(data), sizeof(data)
+    ):
+        raise OSError("Não foi possível ler as datas da origem.")
+    times = _FileBasicInfo(created=data.created, written=data.written)
+    if not _set_file_information(
+        int(copy_handle), win32file.FileBasicInfo, byref(times), sizeof(times)
+    ):
+        raise OSError("Não foi possível gravar as datas da cópia.")
 
 
 @contextmanager
