@@ -69,6 +69,18 @@ class Dialogs:
         value, accepted = QInputDialog.getMultiLineText(self.parent, title, prompt, "")
         return value if accepted else None
 
+    def choose(self, title, prompt, choices, accept="OK"):
+        """Escolha entre pares (rótulo, valor). ``None`` quando cancelado."""
+        dialog = QInputDialog(self.parent)
+        dialog.setWindowTitle(title)
+        dialog.setLabelText(prompt)
+        dialog.setComboBoxItems([label for label, _ in choices])
+        dialog.setOkButtonText(accept)
+        dialog.setCancelButtonText("Cancelar")
+        if dialog.exec() == QDialog.Accepted:
+            return dict(choices)[dialog.textValue()]
+        return None
+
     def choose_comparison_base(self, choices):
         dialog = QInputDialog(self.parent)
         dialog.setWindowTitle("Comparar varreduras")
