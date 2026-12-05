@@ -111,6 +111,7 @@ def test_executes_folders_then_moves_and_reverses_the_batch(tmp_path):
             "criar_pasta": FOLDERS,
             "mover_pasta": 0,
             "mover_arquivo": 3,
+            "transferir_arquivo": 0,
             "excluir_arquivo": 0,
             "excluir_pasta_vazia": 0,
         }
@@ -186,6 +187,7 @@ def test_renames_in_place_moves_up_and_into_a_new_subfolder(tmp_path):
             "criar_pasta": 1,
             "mover_pasta": 0,
             "mover_arquivo": 3,
+            "transferir_arquivo": 0,
             "excluir_arquivo": 0,
             "excluir_pasta_vazia": 0,
         }
@@ -363,6 +365,7 @@ def test_pause_resume_and_cancel(tmp_path):
             "criar_pasta": 0,
             "mover_pasta": 0,
             "mover_arquivo": 3,
+            "transferir_arquivo": 0,
             "excluir_arquivo": 0,
             "excluir_pasta_vazia": 0,
         }
@@ -558,6 +561,7 @@ def test_moves_a_whole_folder_and_reverses_it(tmp_path):
             "criar_pasta": 2,
             "mover_pasta": 1,
             "mover_arquivo": 0,
+            "transferir_arquivo": 0,
             "excluir_arquivo": 0,
             "excluir_pasta_vazia": 0,
         }

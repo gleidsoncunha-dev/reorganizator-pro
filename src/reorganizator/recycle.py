@@ -2,11 +2,15 @@
 
 O envio usa ``IFileOperation`` com ``FOFX_RECYCLEONDELETE``, chamado por
 ``ctypes`` porque o pywin32 não permite implementar o receptor de progresso. O
-receptor é a trava contra exclusão definitiva: antes de cada exclusão o
-Windows informa se vai reciclar o item. Sem ``TSF_DELETE_RECYCLE_IF_POSSIBLE``,
-por exemplo num item maior que a capacidade da Lixeira, a exclusão é cancelada
-e o item fica onde estava. O mesmo receptor roda a última conferência do
-executor e devolve a entrada criada na Lixeira (``$R...``).
+receptor é a trava contra exclusão definitiva. Antes de cada exclusão o
+Windows informa se pretende reciclar o item, mas ``TSF_DELETE_RECYCLE_IF_POSSIBLE``
+vem marcado mesmo para um item maior que a Lixeira, e o Windows, sem
+confirmação, o apaga em definitivo (reproduzido num volume NTFS de teste com
+Lixeira de 1 MB). Por isso o receptor também confere, imediatamente antes da
+exclusão, o tamanho do item contra a capacidade da Lixeira do volume, e cancela
+se não couber. Sem configuração própria do volume, vale uma estimativa
+conservadora. O mesmo receptor roda a última conferência do executor e devolve
+a entrada criada na Lixeira (``$R...``).
 
 Cada entrada tem um índice ``$I...`` com o caminho original, o tamanho e a hora
 da exclusão. A restauração devolve a entrada ``$R`` pelo handle, sem
@@ -267,6 +271,13 @@ class _Sink:
             if not flags & _TSF_DELETE_RECYCLE_IF_POSSIBLE:
                 self.refused = "lixeira_indisponivel"
                 return _E_ABORT
+            # O indicador acima não basta: um item maior que a Lixeira vem com
+            # ele marcado e seria apagado em definitivo.
+            size = _item_size(path)
+            problem = "item_ausente" if size is None else fit_problem(path, size)
+            if problem is not None:
+                self.refused = problem
+                return _E_ABORT
             if self.before_delete is not None:
                 self.before_delete()
             return _S_OK
@@ -390,6 +401,42 @@ def capacity(path):
         "ativa": not values["NukeOnDelete"],
         "maximo_bytes": None if maximum is None else int(maximum) * 1024 * 1024,
     }
+
+
+# Sem MaxCapacity no registro, o Windows usa um padrão que depende do volume.
+# A estimativa fica abaixo dele: 5% do tamanho do volume.
+_DEFAULT_SHARE = 0.05
+
+
+def maximum_bytes(path):
+    """Maior item que a Lixeira do volume aceita, configurado ou estimado."""
+    settings = capacity(path)
+    if settings["maximo_bytes"] is not None:
+        return settings["maximo_bytes"]
+    try:
+        total = win32file.GetDiskFreeSpaceEx(Path(path).anchor)[1]
+    except pywintypes.error:
+        return 0
+    return int(total * _DEFAULT_SHARE)
+
+
+def fit_problem(path, size):
+    """Motivo para não enviar um item deste tamanho, ou ``None`` se ele cabe."""
+    if not capacity(path)["ativa"]:
+        return "lixeira_desativada"
+    if (size or 0) > maximum_bytes(path):
+        return "maior_que_a_lixeira"
+    return None
+
+
+def _item_size(path):
+    try:
+        data = win32file.GetFileAttributesEx(str(path))
+    except pywintypes.error:
+        return None
+    if data[0] & win32con.FILE_ATTRIBUTE_DIRECTORY:
+        return 0
+    return data[4]
 
 
 def bin_folder(path, user_sid):

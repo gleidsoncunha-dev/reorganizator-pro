@@ -1,7 +1,9 @@
 """Execução de planos aprovados em raízes autorizadas (SPEC §8).
 
-Executa ``criar_pasta``, ``mover_pasta``, ``mover_arquivo``, ``excluir_arquivo``
-e ``excluir_pasta_vazia``. As pastas a criar vêm das dependências das operações
+Executa ``criar_pasta``, ``mover_pasta``, ``mover_arquivo``,
+``transferir_arquivo``, ``excluir_arquivo`` e ``excluir_pasta_vazia``. Entre
+volumes diferentes, o arquivo é copiado, conferido por SHA-256 e só então a
+origem vai para a Lixeira. As pastas a criar vêm das dependências das operações
 aprovadas do lote. Antes de mover uma pasta, o executor confere a subárvore
 inteira contra a última varredura. As exclusões, aprovadas à parte, vão sempre
 para a Lixeira do Windows e só contam como feitas quando a origem sumiu e a
@@ -49,6 +51,7 @@ from .windows import (
     NONLOCAL_ATTRIBUTES,
     REPARSE_POINT,
     UnsafePathError,
+    copy_file_times,
     create_private_directory,
     current_user_sid,
     directory_handle,
@@ -98,7 +101,7 @@ _WINDOWS_CODES = {
     183: "destino_ocupado",
 }
 _REPARSE_KINDS = frozenset({"juncao", "link_simbolico", "ponto_reanalise"})
-_MOVES = ("mover_pasta", "mover_arquivo")
+_MOVES = ("mover_pasta", "mover_arquivo", "transferir_arquivo")
 _DELETES = ("excluir_arquivo", "excluir_pasta_vazia")
 _KINDS = ("criar_pasta", *_MOVES, *_DELETES)
 _ITEM_FIELDS = (
@@ -449,14 +452,12 @@ _DELETION_CANDIDATES = """
 
 
 def _capacity_problem(path, size):
-    """Recusa antecipada pela configuração da Lixeira do volume (SPEC §8.5)."""
-    settings = recycle.capacity(path)
-    if not settings["ativa"]:
-        return "lixeira_desativada"
-    maximum = settings["maximo_bytes"]
-    if maximum is not None and (size or 0) > maximum:
-        return "maior_que_a_lixeira"
-    return None
+    """Recusa antecipada pela configuração da Lixeira do volume (SPEC §8.5).
+
+    A mesma regra roda de novo dentro do receptor, imediatamente antes da
+    exclusão.
+    """
+    return recycle.fit_problem(path, size)
 
 
 def _empty_folder_identity(folder, anchor):
@@ -540,6 +541,30 @@ _CANDIDATES = """
 """
 
 
+def _free_space(path):
+    try:
+        return win32file.GetDiskFreeSpaceEx(str(local_path(path).anchor))[0]
+    except pywintypes.error:
+        return None
+
+
+def _transfer_problem(plan, row, free, reserved):
+    """Bloqueios próprios da transferência entre volumes, já na prévia."""
+    if row["kind"] == "diretorio":
+        # A SPEC só prevê transferir arquivos. Pasta inteira entre volumes fica
+        # bloqueada; os arquivos dela podem ir um a um.
+        return "pasta_entre_volumes", reserved
+    size = row["bytes"] or 0
+    problem = _capacity_problem(
+        local_path(join(plan["source_root"], row["source"])), size
+    )
+    if problem is not None:
+        return problem, reserved
+    if free is None or reserved + size > free:
+        return "espaco_insuficiente_no_destino", reserved
+    return None, reserved + size
+
+
 def _root_view(summary):
     return {
         "id": summary["id"],
@@ -569,13 +594,15 @@ def _build(
     ]
     same_root = source_root["id"] == destination_root["id"]
     common = None
-    if (
-        source_root["volume"] is None
-        or source_root["volume"] != (destination_root["volume"])
-    ):
-        common = "volumes_diferentes"
+    # Entre volumes diferentes o arquivo é transferido: copiado, conferido por
+    # SHA-256 e só então a origem vai para a Lixeira (SPEC §8.4).
+    across = source_root["volume"] != destination_root["volume"]
+    if source_root["volume"] is None or destination_root["volume"] is None:
+        common = "volume_sem_identidade"
     elif all(mirrors) and source_root["conta_drive"] != destination_root["conta_drive"]:
         common = "entre_contas_do_drive"
+    free = _free_space(plan["destination_root"]) if across else None
+    reserved = 0
     crossing = not same_root and mirrors[0] != mirrors[1]
     source_anchor = _anchor(db, source_root["id"])
     subtrees = {}
@@ -607,6 +634,8 @@ def _build(
             reason = "item_nativo_do_drive"
         else:
             reason = common
+        if reason is None and across:
+            reason, reserved = _transfer_problem(plan, row, free, reserved)
         if reason is None and row["kind"] == "diretorio" and len(eligible) < limit:
             # A pasta vai com todo o conteúdo: a subárvore inteira é conferida
             # no catálogo e no disco já na prévia (SPEC §8.4). As que ficam fora
@@ -675,7 +704,13 @@ def _build(
         subtree = subtrees.get(row["id"])
         items.append(
             {
-                "kind": "mover_arquivo" if subtree is None else "mover_pasta",
+                "kind": (
+                    "mover_pasta"
+                    if subtree is not None
+                    else "transferir_arquivo"
+                    if across
+                    else "mover_arquivo"
+                ),
                 "operation_id": row["id"],
                 "approval_id": row["approval_id"],
                 "operation_fingerprint": row["fingerprint"],
@@ -746,6 +781,7 @@ def _build(
     for _, reason in (*blocked, *removals_blocked):
         reasons[reason] = reasons.get(reason, 0) + 1
     moves = [item for item in items if item["kind"] in _MOVES]
+    transfers = [item for item in moves if item["kind"] == "transferir_arquivo"]
     removed = [item for item in items if item["kind"] in _DELETES]
     risks = {"atravessa_sincronizacao": len(moves)} if crossing and moves else {}
     if removed and mirrors[0]:
@@ -767,6 +803,12 @@ def _build(
         "bytes": sum(item["bytes"] or 0 for item in moves),
         "itens_nas_pastas_movidas": sum(item.get("contained") or 0 for item in items),
         "arquivos_sem_tamanho": sum(1 for item in moves if item["bytes"] is None),
+        # A origem de cada transferência vai para a Lixeira depois da conferência.
+        "transferencias": {
+            "arquivos": len(transfers),
+            "bytes": sum(item["bytes"] or 0 for item in transfers),
+            "espaco_livre_no_destino": free,
+        },
         # A SPEC §8.5 pede a lista e o volume do que vai para a Lixeira.
         "lixeira": {
             "arquivos": sum(1 for item in removed if item["kind"] == "excluir_arquivo"),
@@ -1150,6 +1192,10 @@ def _recover_entry(db, execution, entry, *, error=None):
             state, fingerprint, bin_entry = _recover_deletion(entry, anchors)
         elif entry["kind"] in _DELETES:
             state, fingerprint, _ = _recover_restore(entry)
+        elif entry["kind"] == "transferir_arquivo" and entry["action"] == "executar":
+            state, fingerprint, bin_entry = _recover_transfer(entry, anchors)
+        elif entry["kind"] == "transferir_arquivo":
+            state, fingerprint, bin_entry = _recover_untransfer(db, entry)
         else:
             state, fingerprint = _recover_file(entry, anchors)
     except (OSError, ValueError) as failure:
@@ -1590,6 +1636,415 @@ def _restore(db, execution, entry, operator, recheck):
         return _failed(db, execution, entry_id, error)
 
 
+# Transferência entre volumes (SPEC §8.4, EXE-07) ---------------------------------
+
+_COPY_CHUNK = 1024 * 1024
+
+
+def _file_id(fingerprint):
+    """Volume e índice do arquivo: a parte da impressão digital que não muda."""
+    return ":".join(fingerprint.split(":")[:3])
+
+
+def _copy_content(source_handle, copy_handle, size):
+    """Copia ``size`` bytes e devolve o SHA-256 do que foi lido da origem."""
+    hasher = sha256()
+    left = size
+    while left:
+        status, data = win32file.ReadFile(source_handle, min(left, _COPY_CHUNK))
+        if status or not data:
+            raise Refused("leitura_incompleta")
+        hasher.update(data)
+        written = win32file.WriteFile(copy_handle, data)[1]
+        if written != len(data):
+            raise Refused("escrita_incompleta")
+        left -= len(data)
+    win32file.FlushFileBuffers(copy_handle)
+    return hasher.hexdigest()
+
+
+def _after_copy(destination):
+    """Ponto de verificação entre a cópia e a conferência. Os testes o usam."""
+
+
+def _file_digest(path):
+    """Impressão digital, metadados e SHA-256 do arquivo, lido sem escritores."""
+    with path_handle(
+        path,
+        ntsecuritycon.FILE_READ_DATA,
+        share_write=False,
+        no_recall=True,
+        strict_missing=True,
+    ) as (handle, info):
+        verify_name(handle, path)
+        fingerprint, metadata = file_fingerprint(handle, info)
+        hasher = sha256()
+        left = metadata[0]
+        while left:
+            status, data = win32file.ReadFile(handle, min(left, _COPY_CHUNK))
+            if status or not data:
+                raise Refused("leitura_incompleta")
+            hasher.update(data)
+            left -= len(data)
+        after, _ = file_fingerprint(
+            handle, win32file.GetFileInformationByHandle(handle)
+        )
+        if after != fingerprint:
+            raise Refused("copia_alterada")
+        return fingerprint, metadata, hasher.hexdigest()
+
+
+def _create_copy(destination):
+    try:
+        return win32file.CreateFile(
+            str(destination),
+            win32con.GENERIC_WRITE | ntsecuritycon.FILE_READ_ATTRIBUTES,
+            0,
+            None,
+            win32con.CREATE_NEW,
+            win32con.FILE_ATTRIBUTE_NORMAL | win32file.FILE_FLAG_OPEN_REPARSE_POINT,
+            None,
+        )
+    except pywintypes.error as error:
+        if error.winerror in (80, 183):
+            raise Refused("destino_ocupado") from None
+        raise Refused(
+            _WINDOWS_CODES.get(error.winerror, f"win32_{error.winerror}")
+        ) from None
+
+
+def _discard_copy(path, copy_identity):
+    """Manda para a Lixeira a cópia que o executor criou, e só ela."""
+
+    def before_delete():
+        if _file_id(_item_identity(path, False)) != copy_identity:
+            raise Refused("copia_substituida")
+
+    if _file_id(_item_identity(path, False)) != copy_identity:
+        raise Refused("copia_substituida")
+    try:
+        return recycle.send_to_recycle_bin(path, before_delete)
+    except recycle.RecycleRefused as error:
+        raise Refused(error.code) from None
+
+
+def _transfer(db, execution, spec, operator):
+    """Copia para outro volume, confere e só então envia a origem à Lixeira.
+
+    Etapas duráveis no journal: a intenção; a identidade da cópia criada; o
+    SHA-256, gravado só se a cópia conferir em tamanho, data de modificação e
+    hash; e a confirmação, com a entrada da Lixeira da origem. Se a conferência
+    falhar, a cópia vai para a Lixeira e a origem fica intacta.
+    """
+    entry_id = uuid4().hex
+    source = local_path(spec["source"])
+    destination = local_path(spec["destination"])
+    anchors = spec["anchors"]
+    copy_identity = None
+    try:
+        with _directory(source.parent, anchors[0]) as (_, info):
+            source_parent = directory_identity(info)
+        problem = _capacity_problem(source, spec["bytes"])
+        if problem is not None:
+            raise Refused(problem)
+        with (
+            _directory(
+                destination.parent,
+                anchors[1],
+                ntsecuritycon.FILE_ADD_FILE | win32con.SYNCHRONIZE,
+                share_final_write=True,
+            ) as (destination_handle, destination_info),
+            # DELETE recusa já aqui uma origem aberta por outro programa, antes
+            # de qualquer cópia, como no movimento dentro do volume.
+            path_handle(
+                source,
+                ntsecuritycon.FILE_READ_DATA | win32con.DELETE,
+                share_write=False,
+                no_recall=True,
+                strict_missing=True,
+            ) as (source_handle, source_info),
+        ):
+            verify_name(source_handle, source)
+            if source_info[4] == destination_info[4]:
+                raise Refused("mesmo_volume")
+            fingerprint, (size, _, _) = file_fingerprint(source_handle, source_info)
+            if fingerprint != spec["expected"]:
+                raise Refused("origem_alterada")
+            if not is_absent(destination):
+                raise Refused("destino_ocupado")
+            destination_parent = directory_identity(destination_info)
+            with transaction(db):
+                spec["recheck"]()
+                _intent(
+                    db,
+                    entry_id,
+                    execution,
+                    spec["position"],
+                    "transferir_arquivo",
+                    "executar",
+                    operator,
+                    operation_id=spec["operation_id"],
+                    approval_id=spec["approval_id"],
+                    source=str(source),
+                    destination=str(destination),
+                    source_parent=source_parent,
+                    destination_parent=destination_parent,
+                    source_fingerprint=fingerprint,
+                )
+            # O primeiro COMMIT é durável. Uma falha abaixo preserva a intenção.
+            verify_directory(destination_handle, destination.parent, destination_parent)
+            copy = _create_copy(destination)
+            try:
+                copy_identity = directory_identity(
+                    win32file.GetFileInformationByHandle(copy)
+                )
+                with transaction(db):
+                    db.execute(
+                        "UPDATE journal SET copy_identity = ? WHERE id = ?",
+                        (copy_identity, entry_id),
+                    )
+                digest = _copy_content(source_handle, copy, size)
+                # A cópia leva as datas da origem; a conferência compara a de
+                # modificação.
+                copy_file_times(source_handle, copy)
+                win32file.FlushFileBuffers(copy)
+            finally:
+                copy.Close()
+        _after_copy(destination)
+        copied, (copy_size, _, _), copy_digest = _file_digest(destination)
+        if _file_id(copied) != copy_identity:
+            raise Refused("copia_substituida")
+        # A data de modificação é comparada em unidades de 100 ns (campo 4).
+        if (copy_size, copied.split(":")[4], copy_digest) != (
+            size,
+            fingerprint.split(":")[4],
+            digest,
+        ):
+            bin_copy = _discard_copy(destination, copy_identity)
+            with transaction(db):
+                return _finish(
+                    db,
+                    entry_id,
+                    "nao_executada",
+                    error="copia_divergente",
+                    entry=str(bin_copy),
+                )
+        with transaction(db):
+            db.execute(
+                """
+                UPDATE journal SET sha256 = ?, destination_fingerprint = ?
+                WHERE id = ?
+                """,
+                (digest, copied, entry_id),
+            )
+
+        def before_delete():
+            if _deletion_identity(source, anchors[0], False) != fingerprint:
+                raise Refused("origem_alterada")
+            if _item_identity(destination, False) != copied:
+                raise Refused("copia_alterada")
+
+        try:
+            bin_entry = Path(recycle.send_to_recycle_bin(source, before_delete))
+        except recycle.RecycleRefused as error:
+            raise Refused(error.code) from None
+        moved = _item_identity(bin_entry, False)
+        if (
+            not _same_item(moved, fingerprint, False)
+            or not is_absent(source)
+            or windows_key(
+                recycle.read_index(recycle.index_path(bin_entry))["original"]
+            )
+            != windows_key(str(source))
+        ):
+            raise Refused("integridade_nao_confirmada")
+        with transaction(db):
+            return _finish(
+                db, entry_id, "confirmada", fingerprint=copied, entry=str(bin_entry)
+            )
+    except (OSError, ValueError) as error:
+        return _failed(db, execution, entry_id, error)
+
+
+def _recover_transfer(entry, anchors):
+    """Transferência em aberto. Devolve (estado, impressão da cópia, entrada).
+
+    Origem intacta: nada foi transferido, e uma cópia criada pelo executor, parcial
+    ou não, vai para a Lixeira. Origem ausente: só se recupera com a cópia
+    conferida por SHA-256, intacta, e a origem achada na Lixeira.
+    """
+    source, destination = local_path(entry["source"]), local_path(entry["destination"])
+    with _directory(source.parent, anchors[0]) as (_, info):
+        if directory_identity(info) != entry["source_parent_identity"]:
+            raise Refused("pasta_mudou")
+    with _directory(destination.parent, anchors[1]) as (_, info):
+        if directory_identity(info) != entry["destination_parent_identity"]:
+            raise Refused("pasta_mudou")
+    expected = entry["source_fingerprint"]
+    observed = None if is_absent(destination) else _item_identity(destination, False)
+    ours = (
+        observed is not None
+        and entry["copy_identity"] is not None
+        and _file_id(observed) == entry["copy_identity"]
+    )
+    if not is_absent(source):
+        if not _same_item(_item_identity(source, False), expected, False):
+            return "intervencao", None, None
+        if observed is None or entry["copy_identity"] is None:
+            # A cópia não chegou a ser criada; o destino, se ocupado, é de outro.
+            return "nao_executada", None, None
+        if not ours:
+            return "intervencao", None, None
+        return (
+            "nao_executada",
+            None,
+            str(_discard_copy(destination, entry["copy_identity"])),
+        )
+    if not ours or entry["sha256"] is None:
+        return "intervencao", None, None
+    if observed != entry["destination_fingerprint"]:
+        return "intervencao", None, None
+    if entry["recycle_entry"]:
+        candidates = [Path(entry["recycle_entry"])]
+    else:
+        candidates = recycle.find_entries(
+            recycle.bin_folder(source, current_user_sid()), source
+        )
+    for candidate in candidates:
+        if is_absent(candidate):
+            continue
+        if _same_item(_item_identity(candidate, False), expected, False):
+            return "recuperada", observed, str(candidate)
+    return "intervencao", None, None
+
+
+def _untransfer(db, execution, entry, operator, recheck):
+    """Reverte uma transferência: a origem volta da Lixeira e depois a cópia vai.
+
+    A origem só volta se a entrada continuar com a mesma identidade, o índice
+    apontar para o caminho original e o caminho estiver livre. A cópia só sai se
+    continuar igual à conferida. No journal da reversão, ``recycle_entry`` guarda
+    a entrada da Lixeira da cópia.
+    """
+    entry_id = uuid4().hex
+    original = local_path(entry["source"])
+    copy = local_path(entry["destination"])
+    anchor = _anchor(db, execution["source_root_id"])
+    try:
+        if not entry["recycle_entry"]:
+            raise Refused("lixeira_esvaziada")
+        bin_entry = local_path(entry["recycle_entry"])
+        try:
+            index = recycle.read_index(recycle.index_path(bin_entry))
+        except FileNotFoundError:
+            raise Refused("lixeira_esvaziada") from None
+        if is_absent(bin_entry):
+            raise Refused("lixeira_esvaziada")
+        if windows_key(index["original"]) != windows_key(str(original)):
+            raise Refused("entrada_da_lixeira_mudou")
+        try:
+            current = _item_identity(copy, False)
+        except Refused:
+            raise Refused("copia_alterada") from None
+        except FileNotFoundError:
+            raise Refused("copia_ausente") from None
+        if current != entry["destination_fingerprint"]:
+            raise Refused("copia_alterada")
+        with path_handle(bin_entry.parent) as (_, info):
+            bin_parent = directory_identity(info)
+        with (
+            _directory(
+                original.parent,
+                anchor,
+                ntsecuritycon.FILE_ADD_FILE | win32con.SYNCHRONIZE,
+                share_final_write=True,
+            ) as (parent_handle, parent_info),
+            path_handle(
+                bin_entry,
+                win32con.DELETE,
+                share_write=False,
+                no_recall=True,
+                strict_missing=True,
+            ) as (handle, info),
+        ):
+            parent = directory_identity(parent_info)
+            if parent != entry["source_parent_identity"]:
+                raise Refused("pasta_mudou")
+            if info[0] & DIRECTORY:
+                raise Refused("entrada_da_lixeira_mudou")
+            observed = file_fingerprint(handle, info)[0]
+            if not _same_item(observed, entry["source_fingerprint"], False):
+                raise Refused("entrada_da_lixeira_mudou")
+            if not is_absent(original):
+                raise Refused("destino_ocupado")
+            with transaction(db):
+                recheck()
+                _intent(
+                    db,
+                    entry_id,
+                    execution,
+                    entry["position"],
+                    "transferir_arquivo",
+                    "reverter",
+                    operator,
+                    reverses=entry["id"],
+                    operation_id=entry["operation_id"],
+                    approval_id=entry["approval_id"],
+                    source=str(bin_entry),
+                    destination=str(original),
+                    source_parent=bin_parent,
+                    destination_parent=parent,
+                    source_fingerprint=observed,
+                )
+            # O primeiro COMMIT é durável. Uma falha abaixo preserva a intenção.
+            verify_directory(parent_handle, original.parent, parent)
+            rename_without_replacement(handle, original, parent_handle)
+            verify_name(handle, original)
+            restored = file_fingerprint(
+                handle, win32file.GetFileInformationByHandle(handle)
+            )[0]
+            if not _same_item(restored, observed, False) or not is_absent(bin_entry):
+                raise Refused("integridade_nao_confirmada")
+        try:
+            recycle.discard_index(bin_entry, original)
+        except OSError, ValueError:
+            # O item já voltou. Um índice que sobrar não guarda conteúdo.
+            pass
+        bin_copy = _discard_copy(copy, entry["copy_identity"])
+        with transaction(db):
+            return _finish(
+                db, entry_id, "confirmada", fingerprint=restored, entry=str(bin_copy)
+            )
+    except (OSError, ValueError) as error:
+        return _failed(db, execution, entry_id, error)
+
+
+def _recover_untransfer(db, entry):
+    """Reversão de transferência em aberto: a origem voltou? a cópia saiu?"""
+    original = db.execute(
+        "SELECT * FROM journal WHERE id = ?", (entry["reverses"],)
+    ).fetchone()
+    bin_entry, source = local_path(entry["source"]), local_path(entry["destination"])
+    copy = local_path(original["destination"])
+    expected = entry["source_fingerprint"]
+    if not is_absent(bin_entry):
+        if is_absent(source) and _same_item(
+            _item_identity(bin_entry, False), expected, False
+        ):
+            return "nao_executada", None, None
+        return "intervencao", None, None
+    if is_absent(source):
+        return "intervencao", None, None
+    restored = _item_identity(source, False)
+    if not _same_item(restored, expected, False):
+        return "intervencao", None, None
+    if is_absent(copy):
+        return "recuperada", restored, None
+    if _item_identity(copy, False) != original["destination_fingerprint"]:
+        return "intervencao", restored, None
+    return "recuperada", restored, str(_discard_copy(copy, original["copy_identity"]))
+
+
 def _operation_subtree(db, execution, operation_id):
     """Subárvore esperada da pasta, pela varredura do plano do lote."""
     row = db.execute(
@@ -1876,6 +2331,23 @@ def _step(db, execution, item, folders, operator):
                 },
                 operator,
             )
+    elif item["kind"] == "transferir_arquivo":
+        result = _transfer(
+            db,
+            execution,
+            {
+                "position": item["position"],
+                "operation_id": item["operation_id"],
+                "approval_id": item["approval_id"],
+                "source": item["source"],
+                "destination": item["destination"],
+                "expected": item["source_fingerprint"],
+                "bytes": item["bytes"],
+                "anchors": anchors,
+                "recheck": recheck,
+            },
+            operator,
+        )
     else:
         result = _move(
             db,
@@ -2231,6 +2703,7 @@ def reverse(db, execution_id, entry_ids=None, *, confirm=None, operator):
         "execucao": execution_id,
         "confirmacao": code,
         "arquivos": sum(1 for e in entries if e["kind"] == "mover_arquivo"),
+        "transferencias": sum(1 for e in entries if e["kind"] == "transferir_arquivo"),
         "pastas_movidas": sum(1 for e in entries if e["kind"] == "mover_pasta"),
         "pastas": sum(1 for e in entries if e["kind"] == "criar_pasta"),
         "restaurar_da_lixeira": len(restores),
@@ -2290,6 +2763,8 @@ def reverse(db, execution_id, entry_ids=None, *, confirm=None, operator):
                 result = _remove_folder(db, execution, entry, operator, recheck)
             elif entry["kind"] in _DELETES:
                 result = _restore(db, execution, entry, operator, recheck)
+            elif entry["kind"] == "transferir_arquivo":
+                result = _untransfer(db, execution, entry, operator, recheck)
             elif entry["kind"] == "mover_pasta":
                 # A pasta volta só se a subárvore continuar igual à varredura.
                 try:

@@ -13,7 +13,7 @@
 | 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
 | 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. Itens só na nuvem, referências nativas, atalho do Drive e queda da conexão verificados em `0.1.0.dev13`. O atalho do Drive é indistinguível de um arquivo pelo Windows. Encerramento do cliente no meio da varredura e comparação entre sessões do cliente em `0.1.0.dev14`. Movimentação de itens só na nuvem, nativos e atalhos fica para a liberação da migração, fora da `0.1.0`. |
 | 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Instalador `0.1.0rc1` com conferência de componentes e licenças e smoke aprovado na estação de desenvolvimento. Máquina limpa pendente. |
-| 9 Execução em pastas reais | Raízes de execução, plano executável com criação de pastas, movimento de arquivos e pastas, transferência entre volumes, exclusão para a Lixeira, reversão, recuperação e conferência de transferência, na CLI e na interface. | EXE-01 a EXE-07 em árvores fictícias e na pasta de teste do espelho do Drive. DIST-01 repetido com a `0.2.0`. | Especificada na versão documental 0.2. Incrementos 1 a 5 implementados em `0.2.0.dev5` (CLI). Faltam transferência entre volumes, interface e homologação no espelho. |
+| 9 Execução em pastas reais | Raízes de execução, plano executável com criação de pastas, movimento de arquivos e pastas, transferência entre volumes, exclusão para a Lixeira, reversão, recuperação e conferência de transferência, na CLI e na interface. | EXE-01 a EXE-07 em árvores fictícias e na pasta de teste do espelho do Drive. DIST-01 repetido com a `0.2.0`. | Especificada na versão documental 0.2. Incrementos 1 a 6 implementados em `0.2.0.dev6` (CLI). Faltam interface e homologação no espelho. |
 
 A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco. A execução em pastas reais é o marco `0.2.0` (etapa 9).
 
@@ -771,3 +771,72 @@ referências nativas do Drive e pontos de nova análise) só emparelham pelo
 caminho e, sem ele, contam como ausentes. A interface fica para o incremento 7.
 
 **Próximo passo.** Incremento 6: transferência entre volumes (EXE-07).
+
+## Etapa 9 · incremento 6 · transferência entre volumes · 5 de dezembro de 2026
+
+Branch `etapa-9-transferencia`, empilhado sobre a especificação consolidada
+(`especificacao-execucao-real`, PR #12).
+
+- **Prévia.** Quando as raízes de origem e destino estão em volumes diferentes,
+  o movimento de arquivo vira `transferir_arquivo`. A prévia mostra
+  `transferencias` (arquivos, bytes e espaço livre no destino) e bloqueia
+  `pasta_entre_volumes` (mover pasta inteira entre volumes fica fora desta
+  versão), `espaco_insuficiente_no_destino`, `volume_sem_identidade`,
+  `entre_contas_do_drive` e a origem que não caberia na Lixeira do seu volume.
+- **Sequência.** Abre a origem sem escritores e com `DELETE`, o que recusa já
+  aqui arquivo aberto por outro programa (`arquivo_em_uso`), confere a
+  impressão digital da varredura e grava a intenção durável. Cria a cópia com
+  `CREATE_NEW` e grava logo a identidade dela (`copy_identity`), copia lendo e
+  calculando o SHA-256 da origem, leva à cópia as datas de criação e de
+  modificação exatas (em unidades de 100 ns, por
+  `SetFileInformationByHandle`, porque o `SetFileTime` do pywin32 perde a fração
+  abaixo do milissegundo) e faz `FlushFileBuffers`. Depois relê a cópia sem
+  escritores e confere tamanho, data de modificação e SHA-256. Só com tudo igual
+  grava `sha256` e a impressão da cópia no journal e manda a origem para a
+  Lixeira, com a última conferência da origem e da cópia dentro do receptor.
+  Cópia divergente vai para a Lixeira do destino e o item termina
+  `nao_executada` com `copia_divergente`. A origem nunca é tocada.
+- **Recuperação.** Origem presente: nada foi transferido. A cópia que o
+  executor criou, parcial ou conferida, vai para a Lixeira, e só ela (confere
+  `copy_identity`). Origem ausente: só fica `recuperada` com `sha256` gravado,
+  a cópia intacta e a origem achada na Lixeira. Fora disso, `intervencao`.
+- **Reversão.** Devolve a origem da Lixeira por renomeação pelo identificador e
+  manda a cópia para a Lixeira do destino. A entrada da cópia fica no journal
+  da reversão.
+- **Migração 014.** Acrescenta `copy_identity` e `sha256` ao `journal`. O
+  verificador de instalação passou a conferir a 014. A conferência de lote do
+  incremento 5 usa o `sha256` do journal para confirmar a cópia.
+- **Lixeira menor que o item (resolve a limitação do incremento 4).** No disco
+  virtual de teste, com a Lixeira do volume em 1 MB, o Windows marcou
+  `TSF_DELETE_RECYCLE_IF_POSSIBLE` para um arquivo de 2 MB e, com
+  `FOF_NOCONFIRMATION`, o apagou em definitivo. O receptor passou a comparar,
+  no `PreDeleteItem`, o tamanho do item com o máximo da Lixeira do volume
+  (`MaxCapacity` do registro ou, sem ele, 5% do volume) e aborta com
+  `maior_que_a_lixeira`. O item fica no lugar. Reproduzido antes e depois da
+  correção.
+
+**Versão.** `0.2.0.dev6`.
+
+**Validação.** Os 7 testes novos de `tests/test_volumes.py` precisam de um
+segundo volume NTFS, indicado em `REORGANIZATOR_VOLUME_TESTE`; sem ele, são
+pulados. Rodaram num VHDX de 1 GB montado só para o teste e desmontado e
+apagado depois. Cobrem: transferência completa com prévia, SHA-256 e entradas
+da Lixeira no journal, datas exatas, conferência de lote toda igual e reversão
+que devolve a árvore; falha no meio da cópia (origem intacta, cópia parcial na
+Lixeira do destino); cópia corrompida antes da conferência, com o mesmo
+tamanho e a mesma data (`copia_divergente`, origem intacta); interrupção antes
+e depois do envio da origem à Lixeira, com recuperação e retomada sem perda;
+origem alterada, origem aberta e destino ocupado durante o lote, recusados sem
+cópia; e a recusa real de item maior que a Lixeira. Os testes apagam as
+entradas que criaram na Lixeira depois de conferir que o original era deles.
+Suíte completa: 172 testes aprovados, nenhum pulado, rodando como usuário
+comum (`runas /trustlevel:0x20000`) com o volume de teste ligado. Ruff
+aprovou lint e formatação.
+
+**Limitações.** Mover pasta inteira entre volumes continua bloqueado
+(`pasta_entre_volumes`). A transferência copia só o conteúdo principal e as
+datas: fluxos alternativos, ACL explícita e atributos estendidos não vão para
+a cópia. Transferência entre contas do Drive fica bloqueada. A interface fica
+para o incremento 7.
+
+**Próximo passo.** Incremento 7: execução na interface.

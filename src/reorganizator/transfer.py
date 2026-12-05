@@ -592,7 +592,14 @@ class _BatchComparison:
             self.arrived.add(windows_key("/".join(parts[:end])))
 
     def _file_at_destination(
-        self, entry, relative, expected, kind="arquivo", size=None, hashed=None
+        self,
+        entry,
+        relative,
+        expected,
+        kind="arquivo",
+        size=None,
+        hashed=None,
+        digest=None,
     ):
         """Confere um arquivo no destino pela identidade ou pelo SHA-256.
 
@@ -621,7 +628,8 @@ class _BatchComparison:
             and stable_identity(found["fingerprint"]) == stable_identity(expected)
         ):
             return "presente_igual", "identidade", fields
-        before = self.hasher.known(hashed or expected)
+        # A transferência grava no journal o SHA-256 conferido da origem.
+        before = digest or self.hasher.known(hashed or expected)
         if before is None:
             return "nao_conferido", "identidade_diferente_sem_hash", fields
         after, reason = self.hasher.digest(self.destination.run, found)
@@ -674,6 +682,7 @@ class _BatchComparison:
             relative,
             entry["destination_fingerprint"],
             hashed=entry["source_fingerprint"],
+            digest=entry["sha256"],
         )
         fields["source_fingerprint"] = entry["source_fingerprint"]
         result, reason = self._left_at_source(source_rel, result, reason)

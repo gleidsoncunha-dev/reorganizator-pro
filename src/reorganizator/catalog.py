@@ -30,6 +30,7 @@ _MIGRATIONS = (
     "011_executions.sql",
     "012_deletions.sql",
     "013_transfer_checks.sql",
+    "014_transfers.sql",
 )
 
 
