@@ -1,0 +1,22 @@
+# Ambiente de empacotamento da Etapa 8. Versões fixas, inclusive as transitivas.
+# O pacote do projeto é instalado depois, com --no-deps.
+annotated-types==0.8.0
+et_xmlfile==2.0.0
+openpyxl==3.1.5
+pydantic==2.14.4
+pydantic_core==2.50.5
+PySide6-Essentials==6.12.1
+pywin32==312
+PyYAML==6.0.4
+shiboken6==6.12.1
+typing_extensions==4.16.0
+typing-inspection==0.4.5
+
+# Somente para gerar o executável. Não vão para o pacote, exceto o bootloader.
+altgraph==0.17.5
+packaging==26.4
+pefile==2024.8.26
+pyinstaller==6.19.0
+pyinstaller-hooks-contrib==2026.4
+pywin32-ctypes==0.2.3
+setuptools==84.2.1

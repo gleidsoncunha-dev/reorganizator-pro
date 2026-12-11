@@ -12,7 +12,7 @@
 | 5 Interface | Dashboard, árvores, comparador, revisão, operações e configurações com PySide6. | UI-01 e fluxo completo até exportação. | Comparação de varreduras no Painel aceita pelo operador em `0.1.0.dev11`. Verificação com Narrador em `0.1.0.dev13`, com duas correções de foco e nome. O operador dispensou o aceite ouvindo o Narrador. |
 | 6 Migração | Aprovações, execução controlada, journal, recuperação e reversão. | MIG-01 em massa fictícia e componentes de escrita homologados. | Laboratório NTFS local em `0.1.0.dev9`. Homologação do provedor e liberação para dados reais pendentes. |
 | 7 Testes e homologação | Regressão, segurança, desempenho, usabilidade e comportamento do provedor em ambiente autorizado. | Evidência de cada critério aplicável e registro de limitações. | Validação técnica local em `0.1.0.dev10`. Aceite da comparação em `0.1.0.dev11`. Movimentação no Drive de teste aceita em `0.1.0.dev12`. Itens só na nuvem, referências nativas, atalho do Drive e queda da conexão verificados em `0.1.0.dev13`. O atalho do Drive é indistinguível de um arquivo pelo Windows. Encerramento do cliente no meio da varredura e comparação entre sessões do cliente em `0.1.0.dev14`. Movimentação de itens só na nuvem, nativos e atalhos fica para a liberação da migração, fora da `0.1.0`. |
-| 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Pendente. |
+| 8 Distribuição | Executável Windows x64, instalação e manual. | DIST-01 em máquina limpa e checagem de componentes e licenças. | Instalador `0.1.0rc1` com conferência de componentes e licenças e smoke aprovado na estação de desenvolvimento. Máquina limpa pendente. |
 
 A primeira entrega operacional reúne as fases 2 a 5, passa pelos testes aplicáveis da fase 7 e pode ser empacotada separadamente em modo somente leitura. O marco proposto é `0.1.0`. A numeração será aplicada ao código e ao artefato quando houver aplicação. O fluxo de migração não integra esse marco.
 
@@ -280,3 +280,47 @@ interface. O próximo item é homologar a movimentação em um Drive de teste.
 - **Próximo passo.** Etapa 8: executável Windows x64, instalador, manual e
   validação em máquina limpa (DIST-01), além da conferência de componentes e
   licenças.
+
+## Etapa 8 · distribuição · 2 de dezembro de 2026
+
+- **Executável.** PyInstaller 6.19.0 em modo `onedir`
+  (`packaging/reorganizator.spec`), com `reorganizator.exe` e
+  `reorganizator-interface.exe` sobre o mesmo runtime. As migrações SQL e
+  as regras YAML entram como dados. Os módulos do laboratório de migração
+  ficam fora, e o build falha se algum deles entrar. A CLI só oferece
+  `laboratorio-migracao` quando esses módulos existem. Setuptools e
+  packaging, presentes só no ambiente de build, também ficam fora.
+- **Instalador.** Inno Setup 6 (`packaging/reorganizator.iss`), por usuário,
+  sem elevação, em `%LOCALAPPDATA%\Programs\Reorganizator Pro`, Windows 10
+  1809 ou posterior, x64. Atalhos para a interface, o manual e as licenças.
+  A atualização troca o runtime anterior, e a desinstalação preserva o
+  catálogo em `%LOCALAPPDATA%\ReorganizatorPro`.
+- **Componentes e licenças.** `scripts/componentes.py` atribui cada módulo,
+  DLL e arquivo de dados a uma distribuição com versão e licença revisadas.
+  Divergência de versão, licença declarada, arquivo sem origem ou item
+  inesperado reprova o build. A pasta `licencas` reúne os textos de cada
+  componente, LGPL-3.0, GPL-3.0, as SBOMs do PySide6 e o aviso de uso do Qt
+  sob LGPL, com o endereço do código-fonte.
+- **Manual.** [MANUAL.md](MANUAL.md), para operadores, convertido em HTML
+  pelo leitor de Markdown do Qt (`scripts/manual.py`).
+- **Ambiente de build.** `scripts/empacotar.ps1` recria o ambiente com as
+  versões de `packaging/requisitos-empacotamento.txt`, inclusive as
+  transitivas, e recusa pacotes fora da lista.
+- **Versão.** `0.1.0rc1`, candidata à `0.1.0` até o DIST-01 em máquina
+  limpa.
+
+**Validação.** 102 testes aprovados com token administrativo filtrado, 4
+deles novos (CLI sem o laboratório, manual em HTML e fixação das
+dependências). Ruff aprovou lint e formatação. O roteiro DIST-01
+(`scripts/verificar_instalacao.ps1`) aprovou 21 de 21 verificações nesta
+estação, no Windows PowerShell 5.1. A primeira execução encontrou e
+corrigiu a falta do `win32timezone` no executável. Os detalhes estão na
+[matriz de homologação](HOMOLOGACAO.md#distribuição--2-de-dezembro-de-2026).
+
+**Pendências.** O DIST-01 só fecha com o roteiro em máquina limpa. O Windows
+Sandbox (`scripts/testar_maquina_limpa.ps1`) está desabilitado nesta
+estação, e habilitá-lo exige administrador e reinício. Antes de publicar o
+instalador, falta revisar as atribuições de terceiros embutidas nas DLLs do
+Qt e decidir sobre assinatura digital, sem a qual o SmartScreen avisa na
+primeira execução. O instalador não foi publicado. O repositório segue sem
+CI ou deploy.
