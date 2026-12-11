@@ -910,3 +910,25 @@ escala alta com leitor de tela continua pendente.
 
 **Próximo passo.** Homologação no espelho do Drive (EXE-05), na pasta fictícia
 autorizada, conduzida pelo operador, e depois DIST-01 com a `0.2.0`.
+
+## Integração da pilha na `main` · 11 de dezembro de 2026
+
+Os PRs empilhados foram integrados na `main`, nesta ordem e com merge commit:
+#11 (etapa 8, distribuição), #12 (especificação da execução, versão
+documental 0.2) e #19 (etapa 9, incrementos 1 a 7). A `main` fica em
+`0.2.0.dev7`. O merge só junta o código: nada foi empacotado nem executado em
+pastas reais.
+
+**Validação antes do merge**, na ponta da pilha (`2c2883b`): suíte completa
+com 167 aprovados, 7 pulados e 2 falhas na sessão elevada. As 2 falhas são os
+testes de ACL de `tests/test_inventory.py`, e esse arquivo passou inteiro (24
+aprovados) como usuário comum (`runas /trustlevel:0x20000`). Ruff aprovou lint
+e formatação. O repositório segue sem CI ou deploy.
+
+**Daqui em diante.** Cada incremento sai da `main` e volta para ela por PR
+assim que for validado, sem empilhar. A homologação condiciona o lançamento,
+não o merge.
+
+**Próximo passo.** Incremento 8: homologação no espelho do Drive (EXE-05), na
+pasta fictícia autorizada, conduzida pelo operador. Depois, o pacote `0.2.0`
+com o DIST-01, que inclui o teste em máquina limpa ainda pendente da etapa 8.
