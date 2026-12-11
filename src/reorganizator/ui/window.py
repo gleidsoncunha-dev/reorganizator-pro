@@ -24,6 +24,7 @@ from .. import __version__, browse
 from ..reconciliation import COMPARISON_LABELS, compare_scans, comparison_bases
 from . import jobs, text
 from .dialogs import Dialogs
+from .execution_pages import ExecutionPage, TransferCheckPage
 from .pages import (
     ClassificationPage,
     DashboardPage,
@@ -36,9 +37,9 @@ from .tasks import Catalog
 LATEST = "mais_recente"
 
 NOTICE = (
-    "Edição somente leitura: nenhum fluxo cria, move, renomeia ou exclui arquivos "
-    "na origem ou no destino. O disco é consultado só por metadados, exceto no "
-    "cálculo de hash autorizado."
+    "Inventário, classificação, simulação e conferência são somente leitura. Só a "
+    "aba Execução escreve no disco: em raízes autorizadas, com o plano aprovado, "
+    "a prévia e o código de confirmação do lote. Nada é apagado em definitivo."
 )
 
 
@@ -108,12 +109,16 @@ class MainWindow(QMainWindow):
         self.explorer = ExplorerPage(self)
         self.classification_page = ClassificationPage(self)
         self.operations = OperationsPage(self)
+        self.execution = ExecutionPage(self)
+        self.checks = TransferCheckPage(self)
         self.settings = SettingsPage(self)
         for page, title in (
             (self.dashboard, "Painel"),
             (self.explorer, "Explorador e comparador"),
             (self.classification_page, "Classificação"),
             (self.operations, "Operações"),
+            (self.execution, "Execução"),
+            (self.checks, "Conferência"),
             (self.settings, "Configurações"),
         ):
             area = QScrollArea()
@@ -166,7 +171,13 @@ class MainWindow(QMainWindow):
         self.overview = None
         self.duplicate_totals = {}
         self.context = Context()
-        for page in (self.explorer, self.classification_page, self.operations):
+        for page in (
+            self.explorer,
+            self.classification_page,
+            self.operations,
+            self.execution,
+            self.checks,
+        ):
             page.set_catalog(catalog)
         self.settings.set_catalog_path(directory)
         self._update_actions()
@@ -308,6 +319,8 @@ class MainWindow(QMainWindow):
                 self.explorer,
                 self.classification_page,
                 self.operations,
+                self.execution,
+                self.checks,
             ):
                 page.set_context(context)
 
@@ -324,6 +337,8 @@ class MainWindow(QMainWindow):
             busy, self.context, self.scan_pending, self._scanning
         )
         self.operations.update_actions(busy, self.context)
+        self.execution.update_actions(busy, self.context)
+        self.checks.update_actions(busy, self.context)
         self.classification_page.update_actions(busy, self.context)
         self.settings.update_actions(self.catalog is not None and self.catalog.busy)
         self._return_focus()
@@ -624,8 +639,9 @@ class MainWindow(QMainWindow):
         busy = self.catalog is not None and self.catalog.busy
         if busy and not self.dialogs.confirm(
             "Encerrar",
-            "Há uma tarefa em andamento. Encerrar pausa a varredura, que pode ser "
-            "retomada depois. Outras tarefas terminam antes do fechamento.",
+            "Há uma tarefa em andamento. Encerrar pausa a varredura ou o lote depois "
+            "da operação em curso, e eles podem ser retomados depois. Outras tarefas "
+            "terminam antes do fechamento.",
             "Encerrar",
         ):
             event.ignore()

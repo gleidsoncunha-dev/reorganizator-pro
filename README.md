@@ -154,7 +154,7 @@ Bloqueios impedem a aprovação. Entre eles estão destino existente, destinos s
 
 ## Interface gráfica
 
-A interface PySide6 reúne o mesmo fluxo em uma janela: inventário, classificação, simulação, revisão e exportação. Ela usa o mesmo catálogo da linha de comando e as mesmas regras de leitura. Nenhuma tela cria, move, renomeia ou exclui arquivos na origem ou no destino.
+A interface PySide6 reúne o mesmo fluxo em uma janela: inventário, classificação, simulação, revisão, exportação, execução e conferência. Ela usa o mesmo catálogo da linha de comando e as mesmas regras. Só a aba **Execução** escreve no disco, pelo mesmo executor da CLI (`execucao`), em raízes autorizadas e depois da prévia com código. As outras telas não criam, movem, renomeiam nem excluem arquivos.
 
 ```powershell
 & $reorganizatorPython -m reorganizator.ui
@@ -167,9 +167,11 @@ Após a instalação, o atalho `reorganizator-interface` abre a mesma janela sem
 - **Explorador e comparador.** Mostra a árvore atual e a proposta lado a lado, com expansão sob demanda e páginas de 200 itens. A proposta usa os destinos do plano escolhido ou, sem plano, os das regras da classificação, sem as correções do analista. A busca encontra arquivos e pastas pelo nome.
 - **Classificação.** Lista propostas com filtros por estado, revisão, cliente, departamento, exercício, competência, categoria e caminho. Permite aceitar ou rejeitar a seleção, corrigir a categoria e o destino de uma proposta e propor revisão de regra. Valores corrigidos aparecem marcados. O painel inferior mostra justificativas, a proposta das regras e o histórico de revisões.
 - **Operações.** Lista as operações do plano com situação, decisão, bloqueios e riscos. Permite revalidar, aprovar ou rejeitar a seleção ou o plano inteiro, ajustar um destino e exportar CSV, JSON ou XLSX. A aprovação revalida o plano, mostra a prévia com o código `revisao_plano` e só grava após a confirmação. O histórico mostra as revisões de cada operação.
+- **Execução.** Sugere, marca com motivo, aprova e rejeita exclusões pela Lixeira, aprovadas à parte das movimentações. **Prévia e execução do lote…** revalida o plano e mostra contagens por tipo, bytes, transferências entre volumes com o espaço livre, o que vai para a Lixeira, riscos, bloqueadas e o código do lote. Só executa depois da confirmação e, no espelho do Drive, da confirmação de que não há envios pendentes. Durante o lote, **Pausar** e **Cancelar o resto do lote** agem depois da operação em curso. A tabela de lotes do plano mostra estado, concluídas, bloqueadas, falhas, pendentes, revertidas e tentativas em aberto, e os detalhes trazem o manifesto, os problemas e o journal. Para o lote selecionado: retomar, cancelar, recuperar, reverter com prévia e código, registrar a sincronização com o Drive e conferir a transferência.
+- **Conferência.** Confere duas pastas quaisquer ou um lote executado, lista as conferências, mostra o resumo e os itens com filtro por resultado, exporta CSV, JSON ou XLSX e sugere, no plano escolhido, a exclusão da origem já transferida.
 - **Configurações.** Mostra o catálogo e permite abrir outro. Escolhe a pasta de regras YAML e o cadastro, valida os arquivos e mostra as alterações em relação às regras padrão antes de ativá-las para a próxima classificação. Também mostra a política de exclusões. As escolhas valem para a sessão.
 
-A pausa interrompe a pasta em leitura, que volta para a fila. Fechar a janela durante a varredura tem o mesmo efeito. As consultas usam uma conexão de leitura separada da conexão de trabalho e continuam respondendo durante a varredura. O visual usa base de 16 px, tons de cinza, foco visível e atalhos: `Ctrl+1` a `Ctrl+5` trocam de aba e `F5` atualiza.
+A pausa interrompe a pasta em leitura, que volta para a fila. Fechar a janela durante a varredura ou o lote tem o mesmo efeito: o lote para depois da operação em curso e pode ser retomado. As consultas usam uma conexão de leitura separada da conexão de trabalho e continuam respondendo durante a varredura. O visual usa base de 16 px, tons de cinza, foco visível e atalhos: `Ctrl+1` a `Ctrl+7` trocam de aba e `F5` atualiza.
 
 ## Verificar o lote
 
