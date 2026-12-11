@@ -21,6 +21,7 @@ from ..windows import (
     local_path,
     path_handle,
     verified_file,
+    windows_key,
 )
 from .paths import (
     MAX_PATH_UNITS,
@@ -30,7 +31,6 @@ from .paths import (
     loose_key,
     target_problems,
     utf16_units,
-    windows_key,
 )
 
 STATES = ("alta", "conferencia", "manual")
@@ -466,6 +466,11 @@ def _revalidate(db, plan_id):
         """,
         (fingerprint, fingerprint, plan_id),
     )
+    # As exclusões têm revisão e aprovação próprias e não alteram a impressão
+    # digital das movimentações. Import local: deletions depende deste módulo.
+    from . import deletions
+
+    deletions.evaluate(db, _plan(db, plan_id))
     return fingerprint
 
 

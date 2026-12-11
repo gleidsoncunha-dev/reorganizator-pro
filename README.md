@@ -1,6 +1,6 @@
 # Reorganizator Pro
 
-Inventário, classificação e simulação documental local para Windows x64 com Python 3.14, com linha de comando e interface gráfica PySide6. O aplicativo importa mapas, varre origens autorizadas, registra propostas de organização, apresenta indícios de duplicidade e simula o plano de reorganização com revisão e exportação. Propostas, planos e revisões ficam no catálogo local.
+Inventário, classificação e simulação documental local para Windows x64 com Python 3.14, com linha de comando e interface gráfica PySide6. O aplicativo importa mapas, varre origens autorizadas, registra propostas de organização, apresenta indícios de duplicidade e simula o plano de reorganização com revisão e exportação. Propostas, planos e revisões ficam no catálogo local. A execução do plano em pastas reais, inclusive no Google Drive espelhado, está especificada para a `0.2.0` na [seção 8 da SPEC](SPEC.md#8-segurança-e-execução) e ainda não foi implementada.
 
 ## Executar no PowerShell
 

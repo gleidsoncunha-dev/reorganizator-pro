@@ -1,5 +1,7 @@
 """Páginas da janela principal."""
 
+from html import escape
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -16,6 +18,8 @@ from PySide6.QtWidgets import (
     QSplitter,
     QStackedWidget,
     QTableView,
+    QTableWidget,
+    QTableWidgetItem,
     QTreeView,
     QVBoxLayout,
     QWidget,
@@ -33,6 +37,14 @@ from ..inventory import (
 from ..planning.simulation import plan_summary
 from . import jobs, text
 from .models import Column, LazyTreeModel, PagedTableModel
+
+ROOT_COLUMNS = (
+    ("Pasta", "caminho"),
+    ("Perfil", "perfil"),
+    ("Conta do Drive", "conta_drive"),
+    ("Execução", "execucao"),
+    ("Impedimentos", "impedimentos"),
+)
 
 
 def _button(label, slot, *, primary=False, name=None):
@@ -1440,6 +1452,46 @@ class SettingsPage(QWidget):
         catalog_layout.addWidget(self.catalog_button)
         layout.addWidget(catalog)
 
+        roots = QGroupBox("Raízes e autorização de execução")
+        roots_layout = QVBoxLayout(roots)
+        self.roots = QTableWidget(0, len(ROOT_COLUMNS))
+        self.roots.setHorizontalHeaderLabels([name for name, _ in ROOT_COLUMNS])
+        self.roots.setAccessibleName("Raízes registradas")
+        self.roots.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.roots.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.roots.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.roots.setAlternatingRowColors(True)
+        self.roots.setTabKeyNavigation(False)
+        self.roots.verticalHeader().setVisible(False)
+        self.roots.horizontalHeader().setStretchLastSection(True)
+        lines = self.roots.fontMetrics().lineSpacing()
+        self.roots.setMinimumHeight(6 * lines)
+        self.roots.setMaximumHeight(12 * lines)
+        self.roots.itemSelectionChanged.connect(self._root_selected)
+        roots_layout.addWidget(self.roots)
+        self.root_details = QLabel("Nenhuma raiz selecionada.")
+        self.root_details.setWordWrap(True)
+        self.root_details.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        roots_layout.addWidget(self.root_details)
+        root_actions = QHBoxLayout()
+        self.root_buttons = {
+            "registrar": _button("&Registrar pasta…", self.register_root),
+            "conferir": _button("C&onferir no disco", self.refresh_root),
+            "autorizar": _button(
+                "A&utorizar execução…", self.authorize_root, primary=True
+            ),
+            "revogar": _button("Re&vogar autorização", self.revoke_root),
+            "declarar": _button("&Declarar sincronização…", self.declare_root),
+        }
+        for button in self.root_buttons.values():
+            root_actions.addWidget(button)
+        root_actions.addStretch(1)
+        roots_layout.addLayout(root_actions)
+        layout.addWidget(roots)
+        self.root_rows = []
+        self.busy = False
+        self._root_selected()
+
         rules = QGroupBox("Regras de classificação e cadastro")
         form = QFormLayout(rules)
         self.rules = QLineEdit()
@@ -1500,8 +1552,9 @@ class SettingsPage(QWidget):
         layout.addWidget(policy)
 
         note = QLabel(
-            "As escolhas desta tela valem para a sessão atual. A interface não "
-            "cria, move, renomeia nem exclui arquivos na origem ou no destino."
+            "As regras e o cadastro escolhidos valem para a sessão atual. Raízes e "
+            "autorizações ficam registradas no catálogo, com operador e horário. "
+            "Esta tela não cria, move, renomeia nem exclui arquivos."
         )
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -1512,7 +1565,154 @@ class SettingsPage(QWidget):
         self.catalog_path.setText(str(path))
 
     def update_actions(self, busy):
+        self.busy = busy
         self.catalog_button.setEnabled(not busy)
+        self._root_selected()
+
+    # Raízes
+    def load_roots(self):
+        catalog = self.main.catalog
+        if catalog is None:
+            return
+        catalog.read(
+            jobs.list_roots, on_result=self._show_roots, on_error=self.main.show_error
+        )
+
+    def _show_roots(self, rows, select=None):
+        if select is None:
+            current = self.selected_root()
+            select = current["id"] if current else None
+        self.root_rows = rows
+        self.roots.setRowCount(len(rows))
+        for index, row in enumerate(rows):
+            for column, (_, key) in enumerate(ROOT_COLUMNS):
+                value = row[key]
+                if key == "impedimentos":
+                    value = f"{len(value)} impedimento(s)" if value else "nenhum"
+                elif key in ("perfil", "execucao"):
+                    value = text.label(value)
+                cell = QTableWidgetItem(text.value(value))
+                cell.setToolTip(str(row["caminho"]))
+                self.roots.setItem(index, column, cell)
+            if row["id"] == select:
+                self.roots.selectRow(index)
+        self.roots.resizeColumnsToContents()
+        self._root_selected()
+
+    def selected_root(self):
+        rows = self.roots.selectionModel().selectedRows()
+        if not rows or rows[0].row() >= len(self.root_rows):
+            return None
+        return self.root_rows[rows[0].row()]
+
+    def _root_selected(self):
+        root = self.selected_root()
+        catalog_ready = self.main.catalog is not None and not self.busy
+        self.root_buttons["registrar"].setEnabled(catalog_ready)
+        for key in ("conferir", "autorizar", "revogar", "declarar"):
+            self.root_buttons[key].setEnabled(catalog_ready and root is not None)
+        if root is None:
+            self.root_details.setText("Nenhuma raiz selecionada.")
+            return
+        self.root_buttons["autorizar"].setEnabled(
+            catalog_ready and root["execucao"] != "autorizada"
+        )
+        self.root_buttons["revogar"].setEnabled(
+            catalog_ready and root["execucao"] in ("autorizada", "invalidada")
+        )
+        self.root_buttons["declarar"].setEnabled(
+            catalog_ready
+            and root["motivo"] in ("ntfs_local", "declarada_pelo_operador")
+        )
+        reason = text.PROFILE_REASONS.get(root["motivo"], root["motivo"])
+        lines = [
+            f"<b>{escape(root['caminho'])}</b>",
+            f"Perfil: {text.label(root['perfil'])} ({escape(reason)})",
+        ]
+        if root["conta_drive"]:
+            lines.append(f"Conta do Drive: {escape(root['conta_drive'])}")
+        lines.append(f"Execução: {text.label(root['execucao'])}")
+        if root["recuperacao"]:
+            recovery = text.label(root["recuperacao"])
+            if root["nota_recuperacao"]:
+                recovery += f" · {escape(root['nota_recuperacao'])}"
+            lines.append(f"Recuperação: {recovery}")
+        if root["operador"]:
+            lines.append(
+                f"Última decisão: {escape(root['operador'])} · "
+                f"{text.local_time(root['decidido_em_utc'])}"
+            )
+        for problem in root["impedimentos"]:
+            lines.append(
+                "Impedimento: " + escape(text.ROOT_PROBLEMS.get(problem, problem))
+            )
+        lines.append(f"Conferida em {text.local_time(root['conferida_em_utc'])}")
+        self.root_details.setText("<br>".join(lines))
+
+    def _root_task(self, description, fn, *args):
+        def done(row):
+            self.main.status(
+                f"Raiz {row['caminho']}: {text.label(row['execucao']).lower()}."
+            )
+            self.main.catalog.read(
+                jobs.list_roots,
+                on_result=lambda rows: self._show_roots(rows, row["id"]),
+                on_error=self.main.show_error,
+            )
+
+        self.main.run_task(description, fn, *args, on_result=done)
+
+    def register_root(self):
+        path = self.main.dialogs.open_directory("Pasta a registrar como raiz")
+        if path is not None:
+            self._root_task("Registrando a raiz", jobs.register_root, path)
+
+    def refresh_root(self):
+        root = self.selected_root()
+        if root is not None:
+            self._root_task("Conferindo a raiz", jobs.refresh_root, root["id"])
+
+    def authorize_root(self):
+        root = self.selected_root()
+        if root is None:
+            return
+        if root["impedimentos"]:
+            self.main.dialogs.error(
+                "Autorizar execução",
+                "Esta raiz não aceita execução: "
+                + "; ".join(
+                    text.ROOT_PROBLEMS.get(item, item) for item in root["impedimentos"]
+                )
+                + ".",
+            )
+            return
+        values = self.main.dialogs.recovery(root)
+        if values is None:
+            return
+        recovery, note = values
+        self._root_task(
+            "Autorizando a execução", jobs.authorize_root, root["id"], recovery, note
+        )
+
+    def revoke_root(self):
+        root = self.selected_root()
+        if root is None or not self.main.dialogs.confirm(
+            "Revogar autorização",
+            f"Revogar a autorização de execução em:\n{root['caminho']}",
+            "Revogar",
+        ):
+            return
+        self._root_task("Revogando a autorização", jobs.revoke_root, root["id"])
+
+    def declare_root(self):
+        root = self.selected_root()
+        if root is None:
+            return
+        answer = self.main.dialogs.synchronization(root["caminho"])
+        if answer is not None:
+            self._root_task(
+                "Declarando a sincronização", jobs.declare_root, root["id"], answer
+            )
 
     def show_active(self):
         rules, register = self.main.rules, self.main.register

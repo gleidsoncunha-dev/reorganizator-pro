@@ -199,6 +199,7 @@ class MainWindow(QMainWindow):
         self.catalog.read(
             browse.catalog_overview, on_result=self._overview, on_error=self.show_error
         )
+        self.settings.load_roots()
 
     def _overview(self, overview):
         previous = self.context if self.overview is not None else Context(*[LATEST] * 3)
@@ -429,12 +430,34 @@ class MainWindow(QMainWindow):
         path = self.dialogs.open_directory("Origem autorizada para a varredura")
         if path is None:
             return
-        if not self.dialogs.confirm(
-            "Confirmar origem",
-            f"Varrer somente metadados de:\n{path}\n\nA varredura não abre o conteúdo "
-            "dos arquivos e não altera a origem. É possível pausar e retomar.",
-            "Varrer",
-        ):
+        self.catalog.read(
+            jobs.detect_root,
+            path,
+            on_result=lambda detection: self._confirm_scan(path, detection),
+            on_error=self.show_error,
+        )
+
+    def _confirm_scan(self, path, detection):
+        profile = text.label(detection["perfil"])
+        reason = text.PROFILE_REASONS.get(detection["motivo"], detection["motivo"])
+        lines = [f"Varrer somente metadados de:\n{path}", "", f"Perfil: {profile}"]
+        lines.append(f"Detecção: {reason}")
+        if detection["conta_drive"]:
+            lines.append(f"Conta do Drive: {detection['conta_drive']}")
+        if detection["contem_sincronizada"]:
+            lines.append("A pasta contém uma pasta sincronizada pelo Drive.")
+        if detection["indicio_sincronizacao"]:
+            lines.append(
+                "Há pastas temporárias do Drive acima dela. Confirme em "
+                "Configurações se ela é sincronizada."
+            )
+        lines.append("")
+        lines.append(
+            "A varredura não abre o conteúdo dos arquivos e não altera a origem. "
+            "É possível pausar e retomar. A execução de planos depende de "
+            "autorização própria da raiz, em Configurações."
+        )
+        if not self.dialogs.confirm("Confirmar origem", "\n".join(lines), "Varrer"):
             return
         self._start_scan("Varrendo a origem", jobs.scan, path)
 
