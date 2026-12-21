@@ -994,3 +994,13 @@ A integração do código na main é independente da distribuição do instalado
 O pacote de desenvolvimento é para validação local com dados fictícios.
 Antes do lançamento ainda faltam EXE-05 conduzido pelo operador no espelho
 autorizado do Drive, DIST-01 em máquina limpa e revisão das atribuições do Qt.
+
+O instalador x64 foi gerado a partir de `66a42ef` com árvore limpa.
+SHA-256 `234a797ff03b1ec0fd8b4d6fd34fa985961e8c5f590330407423e934ca169deb`.
+Foram aprovadas 15 verificações locais do pacote no Windows 11, incluindo
+integridade, licenças, varredura, classificação, revisão, simulação, aprovação
+com prévia, exportação XLSX, origem fictícia intacta e abertura e fechamento
+da interface. Para preservar a instalação existente, o teste usou os binários
+da compilação sem instalar nem desinstalar. O PyInstaller avisou sobre a
+importação opcional de tzdata, ausente no ambiente. Não houve falha no fluxo
+testado. Integração pelo [PR 20](https://github.com/gleidsoncunha-dev/reorganizator-pro/pull/20).
