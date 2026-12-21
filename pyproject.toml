@@ -32,7 +32,7 @@ version = {attr = "reorganizator.__version__"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-reorganizator = ["migrations/*.sql", "config/*.yaml"]
+reorganizator = ["migrations/*.sql", "config/*.yaml", "ui/*.svg"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

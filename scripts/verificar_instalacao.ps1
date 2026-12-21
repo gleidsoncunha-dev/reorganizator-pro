@@ -82,6 +82,7 @@ $ambiente = [ordered]@{
 }
 Write-Host ($ambiente | ConvertTo-Json -Compress)
 
+$instaladoNesteTeste = $false
 try {
     # 2. Integridade do instalador
     $hash = (Get-FileHash -Algorithm SHA256 $Instalador).Hash.ToLowerInvariant()
@@ -99,8 +100,10 @@ try {
 
     # 3. Instalação silenciosa
     if (Test-Path $app) { throw "Já existe uma instalação em $app. Desinstale antes do teste." }
+    if ((Test-Path $chave) -or (Test-Path $menu)) { throw "Registro ou atalhos preexistentes. Use uma máquina limpa." }
     $log = Join-Path $base 'instalacao.log'
     $processo = Start-Process $Instalador -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"" -Wait -PassThru
+    $instaladoNesteTeste = $processo.ExitCode -eq 0
     Add-Verificacao 'instalação silenciosa' ($processo.ExitCode -eq 0) "código $($processo.ExitCode)"
     $script:cli = Join-Path $app 'reorganizator.exe'
     $interface = Join-Path $app 'reorganizator-interface.exe'
@@ -191,7 +194,7 @@ vinculos:
         $janela.Refresh()
         if ($janela.MainWindowHandle -ne 0 -and $janela.MainWindowTitle) { $titulo = $janela.MainWindowTitle; break }
     }
-    Add-Verificacao 'interface abre' ($titulo -eq "Reorganizator Pro $versao") "$titulo"
+    Add-Verificacao 'interface abre' ($titulo -eq "Reorganizator Pro | Versão $versao") "$titulo"
     if (-not $janela.HasExited) {
         Start-Sleep -Seconds 3
         $null = $janela.CloseMainWindow()
@@ -207,7 +210,7 @@ catch {
 finally {
     # 6. Desinstalação
     $desinstalador = Join-Path $app 'unins000.exe'
-    if (-not $ManterInstalacao -and (Test-Path $desinstalador)) {
+    if ($instaladoNesteTeste -and -not $ManterInstalacao -and (Test-Path $desinstalador)) {
         Start-Process $desinstalador -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
         $limite = (Get-Date).AddSeconds(60)
         while ((Test-Path (Join-Path $app 'reorganizator.exe')) -and (Get-Date) -lt $limite) { Start-Sleep -Milliseconds 500 }

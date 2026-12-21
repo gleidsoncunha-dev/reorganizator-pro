@@ -1,12 +1,14 @@
-# Manual do Reorganizator Pro 0.1.0
+# Manual do Reorganizator Pro 0.2.0.dev9
 
 O Reorganizator Pro lê uma pasta de documentos ou um mapa de pastas, propõe
 onde cada documento deveria ficar e monta um plano de reorganização para
-revisão. Nesta versão o aplicativo **não move, não renomeia e não apaga**
-arquivos. Ele registra a leitura, as propostas, as decisões e o plano em um
+revisão. **Versão de desenvolvimento para pastas fictícias.** A etapa
+Execução pode mover, renomear e enviar itens à Lixeira. O aplicativo
+registra a leitura, as propostas, as decisões e o plano em um
 catálogo próprio, e exporta o plano aprovado em CSV, JSON ou XLSX.
 
-Nada sai do computador. O aplicativo não usa internet nem envia dados.
+O processamento é local. Em uma pasta sincronizada, o cliente do Drive
+pode propagar as alterações para a nuvem e outros dispositivos.
 
 ## 1. Requisitos
 
@@ -46,12 +48,15 @@ inteira.
 ## 4. Usar o aplicativo
 
 Abra **Reorganizator Pro** no menu Iniciar. A barra superior escolhe o
-inventário, a classificação e o plano em uso. As abas seguem o trabalho, da
-esquerda para a direita. `Ctrl+1` a `Ctrl+5` trocam de aba e `F5` atualiza.
+inventário, a classificação e o plano em uso. Use o menu lateral para
+navegar. Passe o mouse sobre cada opção para ver o atalho. `F5` atualiza.
 
-### Painel
+### Visão geral e Inventário
 
-- **Varrer origem…** lê uma pasta. Ela só lê nomes, tamanhos e datas: não
+Visão geral mostra as propostas sem decisão e os últimos inventários.
+Selecione uma origem recente para abrir os detalhes em Inventário.
+
+- **Nova varredura** lê os metadados de uma pasta. A varredura não
   abre o conteúdo dos arquivos. Escolha uma pasta que você está autorizado
   a ler.
 - **Pausar varredura** e **Retomar varredura** interrompem e continuam a
@@ -61,11 +66,15 @@ esquerda para a direita. `Ctrl+1` a `Ctrl+5` trocam de aba e `F5` atualiza.
 - **Comparar varreduras…** mostra o que mudou entre duas leituras da mesma
   pasta.
 - **Classificar inventário** gera as propostas de destino.
-- **Consultar duplicidades** e **Calcular hash…** apontam arquivos
-  repetidos. O hash lê o conteúdo e só roda quando você pede, com limite.
 - **Simular plano…** monta o plano a partir das propostas.
 
-### Explorador e comparador
+### Duplicidades
+
+Use **Consultar duplicidades** para localizar indícios. Nomes semelhantes
+não comprovam conteúdo idêntico. **Calcular hash…** lê o conteúdo de
+arquivos locais elegíveis mediante solicitação e dentro dos limites escolhidos.
+
+### Explorador
 
 Mostra lado a lado a árvore atual e a árvore proposta. Use **Buscar** para
 encontrar um arquivo ou pasta pelo nome.
@@ -74,7 +83,7 @@ encontrar um arquivo ou pasta pelo nome.
 
 Lista as propostas, com filtros por estado, cliente, departamento,
 exercício, competência, categoria e caminho. Selecione propostas e use
-**Aceitar selecionadas** ou **Rejeitar selecionadas…**. **Corrigir…** muda a categoria e o
+**Aceitar seleção** ou **Rejeitar seleção…**. **Corrigir…** muda a categoria e o
 destino de uma proposta. **Propor revisão de regra…** registra uma sugestão
 para o administrador das regras. O painel inferior mostra a justificativa e
 o histórico de cada proposta.
@@ -82,7 +91,7 @@ o histórico de cada proposta.
 A classificação nunca escolhe o cliente por semelhança de nome. Pastas sem
 vínculo conferido no cadastro ficam para revisão manual.
 
-### Operações
+### Simulação
 
 Lista as operações do plano. **Revalidar** confere de novo a origem e o
 destino. **Aprovar selecionadas…** e **Aprovar todas…** mostram uma prévia
@@ -92,7 +101,22 @@ CSV, JSON ou XLSX, sempre em um arquivo novo.
 
 Aprovar uma operação apenas registra a decisão. Nenhum arquivo é movido.
 
+### Execução e Conferência
+
+Use apenas uma árvore fictícia autorizada em **Configurações**. Confira
+os caminhos e o plano aprovado. Revise separadamente os envios à Lixeira.
+Em **Prévia e execução do lote**, leia os riscos e confira o código antes
+de confirmar. Pausar ou cancelar interrompe o lote após a operação atual.
+Selecione um lote para consultar o histórico, recuperar ou reverter quando
+disponível. A restauração depende da disponibilidade dos itens na Lixeira.
+
+Em **Conferência**, compare duas pastas ou confira um lote transferido.
+Revise as divergências e exporte o relatório antes de decidir sobre a origem.
+
 ### Configurações
+
+Em **Tema**, escolha **Claro** ou **Escuro**. A mudança é imediata e a
+preferência é salva para as próximas sessões do usuário do Windows.
 
 Mostra o catálogo em uso e permite **Abrir outro catálogo…**. Também
 permite escolher a pasta de regras e o cadastro de clientes. **Validar e

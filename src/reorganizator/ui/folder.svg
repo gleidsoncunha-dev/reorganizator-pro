@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 160" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="rp-back" x1="0" x2="1" y1="0" y2="1">
+          <stop stop-color="#629eff"/><stop offset="1" stop-color="#2147bc"/>
+        </linearGradient>
+        <linearGradient id="rp-cover" x1="0" x2=".6" y1="0" y2="1">
+          <stop stop-color="#a0d7ff"/><stop offset=".36" stop-color="#69adff"/><stop offset="1" stop-color="#3872ec"/>
+        </linearGradient>
+        <linearGradient id="rp-badge" x1="0" x2="1" y1="0" y2="1">
+          <stop stop-color="#49e2c1"/><stop offset="1" stop-color="#059380"/>
+        </linearGradient>
+        <radialGradient id="rp-shadow"><stop stop-color="#3264d6" stop-opacity=".29"/><stop offset="1" stop-color="#3264d6" stop-opacity="0"/></radialGradient>
+      </defs>
+      <ellipse cx="157" cy="137" rx="108" ry="14" fill="url(#rp-shadow)"/>
+      <path d="M7 108c-23-39 87-27 65-58S19 79 87 82M219 88c53-17 54-53 37-49-21 6 3 44 41 29" stroke="#77a5f4" stroke-width="1.6" stroke-dasharray="4 5" stroke-linecap="round"/>
+      <g fill="#79aafa"><path d="m65 18 2.4 7.6L75 28l-7.6 2.4L65 38l-2.4-7.6L55 28l7.6-2.4ZM235 19l1.8 5.2L242 26l-5.2 1.8L235 33l-1.8-5.2L228 26l5.2-1.8ZM36 112l1.8 5.2L43 119l-5.2 1.8L36 126l-1.8-5.2L29 119l5.2-1.8Z"/><circle cx="90" cy="18" r="2.6"/><circle cx="256" cy="106" r="3.5"/><circle cx="29" cy="60" r="3"/></g>
+      <g transform="rotate(-7 143 90)">
+        <path d="M73 44q0-10 10-10h35q5 0 9 5l7 8h62q10 0 10 10v66q0 10-10 10H83q-10 0-10-10Z" fill="url(#rp-back)"/>
+        <rect x="93" y="43" width="102" height="79" rx="6" fill="#bfd9ff" transform="rotate(-5 93 43)"/>
+        <g transform="rotate(12 153 69)">
+          <rect x="107" y="19" width="95" height="98" rx="7" fill="#fff" stroke="#d3e6ff"/>
+          <rect x="120" y="33" width="22" height="18" rx="4" fill="#82b5ff"/>
+          <path d="M150 37h36m-36 10h24m-54 14h65m-65 10h44" stroke="#c4dbff" stroke-width="4" stroke-linecap="round"/>
+        </g>
+        <path d="m74 122 10-46q2-9 11-9h109q13 0 10 12l-10 46q-2 8-11 8H83q-10 0-9-11" fill="url(#rp-cover)" stroke="#b7ddff" stroke-width="1.2"/>
+        <path d="M99 83h32" stroke="#d0ebff" stroke-width="5" stroke-linecap="round"/>
+      </g>
+      <circle cx="205" cy="112" r="26" fill="#2457be" opacity=".18"/>
+      <circle cx="208" cy="108" r="24" fill="url(#rp-badge)" stroke="#eefffb" stroke-width="3"/>
+      <path d="m197 108 7 7 15-15" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>

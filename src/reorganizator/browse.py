@@ -92,6 +92,18 @@ def _check_scope(db, inventory_id, classification_id, plan_id):
             raise ValueError("O plano não pertence à classificação escolhida.")
 
 
+def recent_files(db, inventories):
+    """Contagens restritas às três origens recentes, na conexão de agregados."""
+    with transaction(db, write=False):
+        return {
+            run_id: db.execute(
+                "SELECT count(*) FROM items WHERE run_id = ? AND kind = 'arquivo'",
+                (run_id,),
+            ).fetchone()[0]
+            for run_id in inventories[:3]
+        }
+
+
 def dashboard(db, inventory_id, classification_id=None, plan_id=None):
     """Totais do painel. Campos indisponíveis no modo mapa ficam como ``None``."""
     with transaction(db, write=False):
@@ -121,6 +133,8 @@ def dashboard(db, inventory_id, classification_id=None, plan_id=None):
                 states[row["state"]] = row["total"]
                 for key in totals:
                     totals[key] += row[key]
+            reviews = review_totals(db, classification_id)
+            decided = sum(reviews[key] for key in ("aceita", "corrigida", "rejeitada"))
             result["classificacao"] = {
                 "classificacao_id": classification_id,
                 "estados": states,
@@ -129,7 +143,8 @@ def dashboard(db, inventory_id, classification_id=None, plan_id=None):
                 "com_destino": totals["with_target"],
                 "com_cliente": totals["with_client"],
                 "pendentes_revisao": states["conferencia"] + states["manual"],
-                "revisoes": review_totals(db, classification_id),
+                "sem_decisao": totals["total"] - decided,
+                "revisoes": reviews,
             }
         if plan_id is not None:
             result["plano"] = simulation._summary(db, plan_id)

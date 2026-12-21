@@ -3,19 +3,16 @@
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
     QApplication,
     QComboBox,
-    QFrame,
-    QGridLayout,
-    QLabel,
+    QHBoxLayout,
     QMainWindow,
     QProgressBar,
     QPushButton,
-    QScrollArea,
-    QTabWidget,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -25,6 +22,9 @@ from ..reconciliation import COMPARISON_LABELS, compare_scans, comparison_bases
 from . import jobs, text
 from .dialogs import Dialogs
 from .execution_pages import ExecutionPage, TransferCheckPage
+from .icons import ASSETS, icon
+from .navigation import ContextSelector, Navigation
+from .overview import label, origin
 from .pages import (
     ClassificationPage,
     DashboardPage,
@@ -53,7 +53,8 @@ class Context:
 class MainWindow(QMainWindow):
     def __init__(self, directory, dialogs=None):
         super().__init__()
-        self.setWindowTitle(f"Reorganizator Pro {__version__}")
+        self.setWindowTitle(f"Reorganizator Pro | Versão {__version__}")
+        self.setWindowIcon(QIcon(str(ASSETS / "logo.svg")))
         self.dialogs = dialogs or Dialogs(self)
         self.catalog = None
         self.directory = None
@@ -68,43 +69,6 @@ class MainWindow(QMainWindow):
         self._closing = False
         self._focus_return = None
 
-        central = QWidget()
-        layout = QVBoxLayout(central)
-        notice = QLabel(NOTICE)
-        notice.setObjectName("notice")
-        notice.setWordWrap(True)
-        layout.addWidget(notice)
-
-        bar = QGridLayout()
-        self.inventory_combo = QComboBox()
-        self.classification_combo = QComboBox()
-        self.plan_combo = QComboBox()
-        selectors = (
-            ("&Inventário", self.inventory_combo),
-            ("C&lassificação", self.classification_combo),
-            ("&Plano", self.plan_combo),
-        )
-        for column, (name, combo) in enumerate(selectors):
-            caption = QLabel(name)
-            caption.setBuddy(combo)
-            combo.setAccessibleName(name.replace("&", ""))
-            combo.currentTextChanged.connect(combo.setToolTip)
-            combo.setMinimumContentsLength(10)
-            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            bar.addWidget(caption, 0, column)
-            bar.addWidget(combo, 1, column)
-            bar.setColumnStretch(column, 1)
-        self.inventory_combo.currentIndexChanged.connect(self._inventory_changed)
-        self.classification_combo.currentIndexChanged.connect(
-            self._classification_changed
-        )
-        self.plan_combo.currentIndexChanged.connect(self._plan_changed)
-        refresh = QPushButton("Atualizar (F5)")
-        refresh.clicked.connect(self.refresh)
-        bar.addWidget(refresh, 1, 3)
-        layout.addLayout(bar)
-
-        self.tabs = QTabWidget()
         self.dashboard = DashboardPage(self)
         self.explorer = ExplorerPage(self)
         self.classification_page = ClassificationPage(self)
@@ -112,22 +76,83 @@ class MainWindow(QMainWindow):
         self.execution = ExecutionPage(self)
         self.checks = TransferCheckPage(self)
         self.settings = SettingsPage(self)
-        for page, title in (
-            (self.dashboard, "Painel"),
-            (self.explorer, "Explorador e comparador"),
-            (self.classification_page, "Classificação"),
-            (self.operations, "Operações"),
-            (self.execution, "Execução"),
-            (self.checks, "Conferência"),
-            (self.settings, "Configurações"),
+        self.tabs = Navigation(
+            (
+                (self.dashboard, "Visão geral", "home", 1),
+                (self.dashboard.details, "Inventário", "scan", 8),
+                (self.explorer, "Explorador", "folder", 2),
+                (self.classification_page, "Classificação", "tag", 3),
+                (self.dashboard.duplicate_page, "Duplicidades", "copy", 9),
+                (self.operations, "Simulação", "plan", 4),
+                (self.execution, "Execução", "play", 5),
+                (self.checks, "Conferência", "check", 6),
+                (self.settings, "Configurações", "gear", 7),
+            )
+        )
+        central = QWidget()
+        central.setObjectName("workspace")
+        shell = QHBoxLayout(central)
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(0)
+        shell.addWidget(self.tabs.sidebar)
+        layout = QVBoxLayout()
+        layout.setContentsMargins(16, 17, 16, 8)
+        layout.setSpacing(8)
+        shell.addLayout(layout, 1)
+        top = QHBoxLayout()
+        top.setContentsMargins(10, 0, 10, 0)
+        self.heading = label("", "heading")
+        self.heading.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        top.addWidget(self.heading, 1)
+        self.simulate_button = QPushButton("Simular plano")
+        self.simulate_button.setObjectName("primary")
+        self.simulate_button.setIcon(icon("play", "#ffffff"))
+        self.simulate_button.clicked.connect(self.simulate)
+        for button in (
+            self.dashboard.import_button,
+            self.dashboard.scan_button,
+            self.simulate_button,
         ):
-            area = QScrollArea()
-            area.setWidgetResizable(True)
-            area.setFrameShape(QFrame.Shape.NoFrame)
-            area.setObjectName("pageScroll")
-            area.setAccessibleName(f"Conteúdo de {title}")
-            area.setWidget(page)
-            self.tabs.addTab(area, title)
+            top.addWidget(button)
+        layout.addLayout(top)
+
+        bar = QHBoxLayout()
+        bar.setContentsMargins(10, 0, 10, 0)
+        self.inventory_combo = ContextSelector()
+        self.classification_combo = ContextSelector()
+        self.plan_combo = ContextSelector()
+        for shortcut, name, combo in (
+            ("Alt+I", "Inventário", self.inventory_combo),
+            ("Alt+L", "Classificação", self.classification_combo),
+            ("Alt+P", "Plano", self.plan_combo),
+        ):
+            combo.setObjectName("context")
+            combo.setAccessibleName(name)
+            combo.currentTextChanged.connect(combo.setToolTip)
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            QShortcut(QKeySequence(shortcut), self).activated.connect(combo.setFocus)
+            bar.addWidget(combo, 4 if combo is self.inventory_combo else 3)
+        self.inventory_combo.currentIndexChanged.connect(self._inventory_changed)
+        self.classification_combo.currentIndexChanged.connect(
+            self._classification_changed
+        )
+        self.plan_combo.currentIndexChanged.connect(self._plan_changed)
+        refresh = QPushButton("Atualizar (F5)")
+        refresh.setObjectName("link")
+        refresh.clicked.connect(self.refresh)
+        bar.addWidget(refresh)
+        layout.addLayout(bar)
+        self.scan_bar = QWidget()
+        scan_layout = QHBoxLayout(self.scan_bar)
+        scan_layout.setContentsMargins(10, 0, 10, 0)
+        scan_layout.addWidget(self.dashboard.progress, 1)
+        scan_layout.addWidget(self.dashboard.pause_button)
+        scan_layout.addWidget(self.dashboard.resume_button)
+        layout.addWidget(self.scan_bar)
+        self.notice = label(NOTICE, "notice")
+        self.notice.setWordWrap(True)
+        layout.addWidget(self.notice)
         layout.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
         # O Qt também marca o viewport como focado quando uma área rolável,
@@ -137,7 +162,15 @@ class MainWindow(QMainWindow):
             if area.accessibleName() and not area.viewport().accessibleName():
                 area.viewport().setAccessibleName(area.accessibleName())
 
-        self.status_label = QLabel("Abrindo o catálogo…")
+        self.mode = label("Somente leitura", "mode")
+        self.mode.setToolTip(NOTICE)
+        self.statusBar().addWidget(self.mode)
+        self.status_label = label("Abrindo o catálogo…", "status")
+        self.status_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.status_label.setContentsMargins(12, 0, 0, 0)
+        self.statusBar().addPermanentWidget(label("Catálogo local", "subtle"))
+        self.tabs.currentChanged.connect(self._page_changed)
+        self._page_changed(0)
         self.status_label.setAccessibleName("Situação")
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
@@ -160,6 +193,19 @@ class MainWindow(QMainWindow):
         )
         self.open_catalog(directory)
 
+    def _page_changed(self, index):
+        self.heading.setText(self.tabs.tabText(index))
+        page = self.tabs.currentWidget().widget()
+        inventory = page in (self.dashboard, self.dashboard.details)
+        self.dashboard.scan_button.setVisible(inventory)
+        self.dashboard.import_button.setVisible(inventory)
+        self.simulate_button.setVisible(
+            page in (self.classification_page, self.operations)
+        )
+        execution = page is self.execution
+        self.notice.setVisible(execution)
+        self.mode.setText("Execução controlada" if execution else "Somente leitura")
+
     # Catálogo e contexto
     def open_catalog(self, directory):
         catalog = Catalog(directory, self)
@@ -180,6 +226,11 @@ class MainWindow(QMainWindow):
         ):
             page.set_catalog(catalog)
         self.settings.set_catalog_path(directory)
+        self.dashboard.home.recent.update_rows([])
+        self.dashboard.set_context(self.context)
+        self.dashboard.show_progress("")
+        for combo in (self.inventory_combo, self.classification_combo, self.plan_combo):
+            self._fill(combo, [], None, "—")
         self._update_actions()
         self.status("Abrindo o catálogo…")
         catalog.start()
@@ -215,6 +266,7 @@ class MainWindow(QMainWindow):
     def _overview(self, overview):
         previous = self.context if self.overview is not None else Context(*[LATEST] * 3)
         self.overview = overview
+        self.dashboard.home.recent.update_rows(overview["inventarios"])
         inventory = self._prefer.pop("inventory", previous.inventory)
         classification = self._prefer.pop("classification", previous.classification)
         plan = self._prefer.pop("plan", previous.plan)
@@ -223,7 +275,7 @@ class MainWindow(QMainWindow):
             [
                 (
                     (
-                        f"{row['id']} · {text.label(row['kind'])} · "
+                        f"#{row['id']} · {origin(row)} · {text.label(row['kind'])} · "
                         f"{text.label(row['status'])} · {row['source']}"
                     ),
                     row["id"],
@@ -265,7 +317,7 @@ class MainWindow(QMainWindow):
         entries = [
             (
                 (
-                    f"{row['id']} · revisão {row['revision'][:8]} · "
+                    f"Classificação #{row['id']} · revisão {row['revision'][:8]} · "
                     f"{text.local_time(row['created_at'])}"
                 ),
                 row["id"],
@@ -280,7 +332,7 @@ class MainWindow(QMainWindow):
         entries = [
             (
                 (
-                    f"{row['id']} · revisão {row['plan_revision']} · "
+                    f"Plano #{row['id']} · revisão {row['plan_revision']} · "
                     f"{text.label(row['verification'])} · {text.local_time(row['created_at'])}"
                 ),
                 row["id"],
@@ -336,6 +388,12 @@ class MainWindow(QMainWindow):
         self.dashboard.update_actions(
             busy, self.context, self.scan_pending, self._scanning
         )
+        self.simulate_button.setEnabled(self.dashboard.simulate_button.isEnabled())
+        self.scan_bar.setVisible(self._scanning or self.scan_pending)
+        self.dashboard.pause_button.setVisible(self._scanning)
+        self.dashboard.resume_button.setVisible(
+            not self._scanning and self.scan_pending
+        )
         self.operations.update_actions(busy, self.context)
         self.execution.update_actions(busy, self.context)
         self.checks.update_actions(busy, self.context)
@@ -380,6 +438,7 @@ class MainWindow(QMainWindow):
     # Mensagens
     def status(self, message):
         self.status_label.setText(message)
+        self.status_label.setToolTip(message)
 
     def show_error(self, message):
         self.status(message)
@@ -426,6 +485,8 @@ class MainWindow(QMainWindow):
     def _after(self, key, field):
         def handle(result):
             self._prefer[key] = result[field]
+            if key == "plan":
+                self.tabs.open_page(self.operations)
             self.refresh()
 
         return handle
@@ -601,8 +662,8 @@ class MainWindow(QMainWindow):
             on_result=self._after("plan", "plano_id"),
         )
 
-    def duplicates(self):
-        self._duplicates(calculate=False)
+    def duplicates(self, page=1):
+        self._duplicates(calculate=False, page=page)
 
     def calculate_hash(self):
         limits = self.dialogs.hash_limits()

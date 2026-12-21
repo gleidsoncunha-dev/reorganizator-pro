@@ -932,3 +932,75 @@ não o merge.
 **Próximo passo.** Incremento 8: homologação no espelho do Drive (EXE-05), na
 pasta fictícia autorizada, conduzida pelo operador. Depois, o pacote `0.2.0`
 com o DIST-01, que inclui o teste em máquina limpa ainda pendente da etapa 8.
+
+## Interface local · 0.2.0.dev8 · 20 de dezembro de 2026
+
+Implementada a proposta aprovada para a janela PySide6. A barra de título
+usa a versão do pacote. A navegação lateral preserva os sete atalhos existentes
+e acrescenta Inventário (Ctrl+8) e Duplicidades (Ctrl+9). Visão geral exibe
+as últimas três origens, contagens e a próxima ação. A revisão abre o filtro
+Pendente e conta propostas de arquivos e pastas sem decisão, inclusive as de
+alta confiança. A consulta de duplicidades mostra grupos paginados. Calcular
+hash continua sendo uma ação explícita. As proteções da execução foram mantidas.
+
+Em Configurações → Tema, Claro e Escuro são aplicados imediatamente.
+O padrão inicial é Claro. A preferência fica fora do catálogo, em
+`%LOCALAPPDATA%\ReorganizatorPro-Interface\tema.txt`. No teste inicial, o Windows
+bloqueou a substituição do arquivo na pasta pai do catálogo aberto. A pasta
+própria permitiu a troca de tema e a recuperação da escolha ao reabrir.
+O conflito de Alt+L no Explorador também foi corrigido.
+
+O iniciador `Abrir-local.cmd` usa o ambiente .venv e o catálogo isolado
+`%LOCALAPPDATA%\ReorganizatorPro-Dev8-Local`. A abertura foi conferida pelo
+título e pela resposta da janela. Conferidos os dois temas com dados fictícios
+e as nove páginas a 940 × 490 lógicos, sem rolagem horizontal da página.
+As tabelas mantêm rolagem interna. Ruff e formatação passaram. A suíte local
+teve 172 testes aprovados e 7 dispensados por ausência de um segundo volume
+NTFS de teste configurado. A confirmação visual do operador segue pendente.
+
+Por solicitação do operador, as alterações ficam locais para novos ajustes,
+sem commit, push, instalação nem publicação. O manual do pacote anterior
+continua referente à 0.1.0. Não houve homologação EXE-05 no espelho do Drive
+ou DIST-01 em máquina limpa nesta revisão. Manter os testes em árvores fictícias.
+
+## Ícone na barra de tarefas · 0.2.0.dev9 · 20 de dezembro de 2026
+
+O Windows agrupava a janela com o IDLE, embora os ícones da própria janela
+já fossem os da pasta azul. O ponto de entrada agora define o identificador
+`MyUbbe.ReorganizatorPro.Desktop` antes de criar a aplicação e aplica o logo
+ao Qt. O futuro executável gráfico usa o mesmo desenho em ICO com nove
+resoluções, de 16 a 256 px. Os atalhos do Inno Setup usam o mesmo identificador.
+
+O iniciador manteve o catálogo local da dev8. Após reabrir a janela, foram
+confirmados o título da dev9, o identificador próprio e a pasta azul na
+barra de tarefas do Windows. Na execução pelo pythonw, o nome acessível
+do botão ainda indica Python. Três testes de navegação e as verificações do
+Ruff passaram. Sem empacotamento, instalação, commit, push ou publicação.
+
+## Integração da interface · 21 de dezembro de 2026 · 0.2.0.dev9
+
+O operador aprovou a interface e o ícone e solicitou publicação com testes
+exclusivamente locais. A versão inclui a janela, os temas e o ícone aprovados.
+Manual, arquivos do instalador e conferência do título acompanham a versão.
+O roteiro de verificação só pode desinstalar uma instalação que ele criou.
+
+Pytest local aprovou 172 testes e pulou 7 que exigem um segundo volume NTFS.
+Ruff aprovou lint e formatação. A primeira compilação encontrou DLLs alheias
+no PATH do terminal. A compilação com o PATH reduzido passou na conferência
+de componentes e licenças. O roteiro limita essa mudança ao PyInstaller e
+restaura o ambiente em seguida. O repositório não tinha fluxos do GitHub Actions.
+
+A integração do código na main é independente da distribuição do instalador.
+O pacote de desenvolvimento é para validação local com dados fictícios.
+Antes do lançamento ainda faltam EXE-05 conduzido pelo operador no espelho
+autorizado do Drive, DIST-01 em máquina limpa e revisão das atribuições do Qt.
+
+O instalador x64 foi gerado a partir de `66a42ef` com árvore limpa.
+SHA-256 `234a797ff03b1ec0fd8b4d6fd34fa985961e8c5f590330407423e934ca169deb`.
+Foram aprovadas 15 verificações locais do pacote no Windows 11, incluindo
+integridade, licenças, varredura, classificação, revisão, simulação, aprovação
+com prévia, exportação XLSX, origem fictícia intacta e abertura e fechamento
+da interface. Para preservar a instalação existente, o teste usou os binários
+da compilação sem instalar nem desinstalar. O PyInstaller avisou sobre a
+importação opcional de tzdata, ausente no ambiente. Não houve falha no fluxo
+testado. Integração pelo [PR 20](https://github.com/gleidsoncunha-dev/reorganizator-pro/pull/20).
