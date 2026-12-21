@@ -5,6 +5,8 @@ from html import escape
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
+    QButtonGroup,
     QComboBox,
     QFormLayout,
     QGridLayout,
@@ -35,8 +37,10 @@ from ..inventory import (
     POLICY_VERSION,
 )
 from ..planning.simulation import plan_summary
-from . import jobs, text
+from . import jobs, style, text
+from .icons import icon
 from .models import Column, LazyTreeModel, PagedTableModel
+from .overview import Overview
 
 ROOT_COLUMNS = (
     ("Pasta", "caminho"),
@@ -144,52 +148,54 @@ class DashboardPage(QWidget):
         self.data = None
         layout = QVBoxLayout(self)
 
-        actions = QGroupBox("Ações")
-        grid = QGridLayout(actions)
-        self.import_button = _button("&Importar mapa TXT…", window.import_map)
-        self.scan_button = _button("&Varrer origem…", window.scan, primary=True)
-        self.pause_button = _button("&Pausar varredura", window.pause)
-        self.resume_button = _button("&Retomar varredura", window.resume_scan)
-        self.compare_button = _button("Co&mparar varreduras…", window.compare_inventory)
+        self.details = QWidget()
+        self.duplicate_page = QWidget()
+        self.import_button = _button("Importar mapa TXT", window.import_map)
+        self.scan_button = _button("Nova varredura", window.scan, primary=True)
+        self.pause_button = _button("Pausar varredura", window.pause)
+        self.resume_button = _button("Retomar varredura", window.resume_scan)
+        self.compare_button = _button("Co&mparar varreduras", window.compare_inventory)
         self.compare_button.setToolTip(
             "Selecione uma varredura encerrada com uma anterior da mesma origem."
         )
         self.classify_button = _button("&Classificar inventário", window.classify)
         self.simulate_button = _button("&Simular plano…", window.simulate)
-        self.duplicates_button = _button("Consultar &duplicidades", window.duplicates)
-        self.hash_button = _button("Calcular &hash…", window.calculate_hash)
-        rows = (
-            (
-                "Inventário",
-                (
-                    self.import_button,
-                    self.scan_button,
-                    self.pause_button,
-                    self.resume_button,
-                ),
-            ),
-            ("", (self.compare_button,)),
-            (
-                "Classificação",
-                (self.classify_button, self.duplicates_button, self.hash_button),
-            ),
-            ("Simulação", (self.simulate_button,)),
+        self.duplicates_button = _button(
+            "Consultar &duplicidades", lambda: window.duplicates()
         )
-        for row, (title, buttons) in enumerate(rows):
-            caption = QLabel(title)
-            caption.setObjectName("title")
-            grid.addWidget(caption, row, 0)
-            for column, button in enumerate(buttons, 1):
-                grid.addWidget(button, row, column)
-        grid.setColumnStretch(len(rows[0][1]) + 1, 1)
-        layout.addWidget(actions)
-
-        self.progress = QLabel("")
-        self.progress.setAccessibleName("Progresso da varredura")
-        self.progress.setWordWrap(True)
-        layout.addWidget(self.progress)
-
+        self.hash_button = _button("Calcular &hash…", window.calculate_hash)
+        self.scan_button.setIcon(icon("plus", "#ffffff"))
+        self.import_button.setIcon(icon("upload"))
+        self.home = Overview(self)
+        layout.setSpacing(18)
+        layout.addWidget(self.home)
+        layout.addWidget(self.home.counts)
+        layout.addWidget(self.home.recent)
+        layout.addStretch()
+        detail = QVBoxLayout(self.details)
+        actions = QHBoxLayout()
+        actions.addWidget(self.classify_button)
+        actions.addWidget(self.simulate_button)
+        actions.addWidget(
+            _button("Explorar pastas", lambda: window.tabs.open_page(window.explorer))
+        )
+        actions.addStretch()
+        detail.addLayout(actions)
         metrics = QGridLayout()
+        detail.addLayout(metrics)
+        detail.addStretch()
+        duplicates = QVBoxLayout(self.duplicate_page)
+        note = QLabel(
+            "Consulte os indícios por nome, versão e pasta. Para confirmar conteúdo idêntico, escolha Calcular hash e defina os limites de leitura."
+        )
+        note.setWordWrap(True)
+        duplicates.addWidget(note)
+        bar = QHBoxLayout()
+        self.duplicates_button.setObjectName("primary")
+        bar.addWidget(self.duplicates_button)
+        bar.addWidget(self.hash_button)
+        bar.addStretch()
+        duplicates.addLayout(bar)
         self.inventory = Metrics(
             (
                 ("fonte", "Fonte"),
@@ -213,7 +219,7 @@ class DashboardPage(QWidget):
                 ("manual", "Manual"),
                 ("com_destino", "Com destino"),
                 ("com_cliente", "Com cliente"),
-                ("pendentes", "Pendentes de revisão"),
+                ("pendentes", "Sem decisão"),
                 ("aceita", "Aceitas pelo analista"),
                 ("corrigida", "Corrigidas pelo analista"),
                 ("rejeitada", "Rejeitadas pelo analista"),
@@ -253,15 +259,62 @@ class DashboardPage(QWidget):
             (
                 ("Inventário", self.inventory),
                 ("Classificação", self.classification),
-                ("Duplicidades", self.duplicates),
                 ("Plano simulado", self.plan),
             )
         ):
             box = QGroupBox(title)
             box.setLayout(form)
             metrics.addWidget(box, position // 2, position % 2)
-        layout.addLayout(metrics)
-        layout.addStretch(1)
+        box = QGroupBox("Resultados da análise")
+        box.setLayout(self.duplicates)
+        duplicates.addWidget(box)
+        self.groups = QPlainTextEdit()
+        self.groups.setReadOnly(True)
+        self.groups.setAccessibleName("Grupos de duplicidades e caminhos")
+        self.groups.setMinimumHeight(150)
+        duplicates.addWidget(self.groups, 1)
+        paging = QHBoxLayout()
+        self.previous = _button("Anterior", lambda: window.duplicates(self.number - 1))
+        self.next = _button("Próxima", lambda: window.duplicates(self.number + 1))
+        self.position = QLabel()
+        for widget in (self.previous, self.position, self.next):
+            paging.addWidget(widget)
+        paging.addStretch()
+        duplicates.addLayout(paging)
+        self.number = self.last = 1
+        self.progress = QLabel()
+        self.progress.setObjectName("subtle")
+        self.progress.setWordWrap(True)
+        self.progress.hide()
+        self.progress.setAccessibleName("Progresso da varredura")
+
+    def _groups(self, result):
+        self.number = result["pagina"] if result else 1
+        self.last = max(1, (max(result["totais"].values()) + 9) // 10) if result else 1
+        self.position.setText(f"Página {self.number} de {self.last}")
+        self.previous.setEnabled(self.duplicates_button.isEnabled() and self.number > 1)
+        self.next.setEnabled(
+            self.duplicates_button.isEnabled() and self.number < self.last
+        )
+        if not result:
+            self.groups.setPlainText(
+                "Consulte os indícios da classificação selecionada."
+                if self.main.context.classification
+                else "Classifique um inventário para consultar duplicidades."
+            )
+            return
+        lines = []
+        for kind, groups in result["grupos"].items():
+            for index, group in enumerate(groups, (self.number - 1) * 10 + 1):
+                lines.append(f"{text.label(kind)} · Grupo {index}")
+                if group.get("entre_clientes"):
+                    lines.append("Atenção: arquivos vinculados a clientes diferentes.")
+                lines.extend(
+                    f"  {item['origem']}  ·  {text.size(item['bytes'])}"
+                    for item in group["itens"]
+                )
+                lines.append("")
+        self.groups.setPlainText("\n".join(lines) or "Nenhum grupo encontrado.")
 
     def update_actions(self, busy, context, scan_pending, scanning):
         has_inventory = context.inventory is not None
@@ -277,33 +330,42 @@ class DashboardPage(QWidget):
         self.simulate_button.setEnabled(not busy and has_classification)
         self.duplicates_button.setEnabled(not busy and has_classification)
         self.hash_button.setEnabled(not busy and has_classification)
+        self.previous.setEnabled(not busy and has_classification and self.number > 1)
+        self.next.setEnabled(
+            not busy and has_classification and self.number < self.last
+        )
+        self.home.refresh()
 
     def set_context(self, context):
+        self.data = None
+        self.home.refresh()
+        self._groups(self.main.duplicate_totals.get(context.classification))
+        for form in (self.inventory, self.classification, self.duplicates, self.plan):
+            form.clear()
         self.reload()
 
     def reload(self):
         context = self.main.context
         if context.inventory is None:
-            for form in (
-                self.inventory,
-                self.classification,
-                self.duplicates,
-                self.plan,
-            ):
-                form.clear()
             return
-        self.main.catalog.read(
+        catalog = self.main.catalog
+        catalog.read(
             browse.dashboard,
             context.inventory,
             context.classification,
             context.plan,
-            on_result=self._show,
+            on_result=lambda data: (
+                self._show(data)
+                if catalog is self.main.catalog and context == self.main.context
+                else None
+            ),
             on_error=self.main.show_error,
             heavy=True,
         )
 
     def _show(self, data):
         self.data = data
+        self.home.refresh()
         report = data["inventario"]
         is_map = report["fonte"] == "mapa_txt"
         unavailable = "Indisponível no modo mapa"
@@ -350,12 +412,13 @@ class DashboardPage(QWidget):
                 "com_cliente", text.integer(classification["com_cliente"])
             )
             self.classification.set(
-                "pendentes", text.integer(classification["pendentes_revisao"])
+                "pendentes", text.integer(classification["sem_decisao"])
             )
             for key, total in classification["revisoes"].items():
                 self.classification.set(key, text.integer(total))
 
         cached = self.main.duplicate_totals.get(self.main.context.classification)
+        self._groups(cached)
         if cached is None:
             self.duplicates.clear("Consulte os indícios")
         else:
@@ -379,6 +442,7 @@ class DashboardPage(QWidget):
 
     def show_progress(self, value):
         self.progress.setText(value)
+        self.progress.setVisible(bool(value))
 
 
 def _reason_counts(counts):
@@ -417,7 +481,7 @@ class ExplorerPage(QWidget):
         search.addWidget(caption)
         search.addWidget(self.search, 1)
         search.addWidget(_button("Bu&scar", self.run_search))
-        search.addWidget(_button("&Limpar busca", self.clear_search))
+        search.addWidget(_button("Limpar busc&a", self.clear_search))
         layout.addLayout(search)
 
         self.current_model = LazyTreeModel(
@@ -656,8 +720,12 @@ class ClassificationPage(QWidget):
             combo.setAccessibleName(f"Filtro de {name.lower()}")
             caption = QLabel(name)
             caption.setBuddy(combo)
-            filters.addWidget(caption, 0, position)
-            filters.addWidget(combo, 1, position)
+            row, col = divmod(position, 4)
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(6)
+            combo.currentTextChanged.connect(combo.setToolTip)
+            filters.addWidget(caption, row * 2, col)
+            filters.addWidget(combo, row * 2 + 1, col)
             self.combos[key] = combo
         self.text = QLineEdit()
         self.text.setPlaceholderText("Parte do caminho")
@@ -665,21 +733,17 @@ class ClassificationPage(QWidget):
         self.text.returnPressed.connect(self.apply)
         caption = QLabel("Caminho")
         caption.setBuddy(self.text)
-        filters.addWidget(caption, 0, len(self.FILTERS))
-        filters.addWidget(self.text, 1, len(self.FILTERS))
-        filters.addWidget(
-            _button("&Aplicar filtros", self.apply), 1, len(self.FILTERS) + 1
-        )
-        filters.addWidget(
-            _button("Limpar filtros", self.reset), 1, len(self.FILTERS) + 2
-        )
+        filters.addWidget(caption, 2, 3)
+        filters.addWidget(self.text, 3, 3)
+        filters.addWidget(_button("&Aplicar filtros", self.apply), 1, 4)
+        filters.addWidget(_button("Limpar filtros", self.reset), 3, 4)
         layout.addLayout(filters)
 
         actions = QHBoxLayout()
         self.accept_button = _button(
-            "Ac&eitar selecionadas", self.accept_selected, primary=True
+            "Ac&eitar seleção", self.accept_selected, primary=True
         )
-        self.reject_button = _button("Re&jeitar selecionadas…", self.reject_selected)
+        self.reject_button = _button("Re&jeitar seleção…", self.reject_selected)
         self.correct_button = _button("C&orrigir…", self.correct)
         self.rule_button = _button("Propor revisão de &regra…", self.propose_rule)
         self.buttons = (
@@ -1074,10 +1138,15 @@ class OperationsPage(QWidget):
         bar.addStretch(1)
         layout.addLayout(bar)
         decisions = QHBoxLayout()
-        for button in self.buttons[1:6]:
+        for button in (self.approve_button, self.reject_button, self.adjust_button):
             decisions.addWidget(button)
         decisions.addStretch(1)
         layout.addLayout(decisions)
+        bulk = QHBoxLayout()
+        bulk.addWidget(self.approve_all_button)
+        bulk.addWidget(self.reject_all_button)
+        bulk.addStretch()
+        layout.addLayout(bulk)
 
         self.model = PagedTableModel(
             window.catalog,
@@ -1442,6 +1511,21 @@ class SettingsPage(QWidget):
         self.validated = None
         layout = QVBoxLayout(self)
 
+        theme_box = QGroupBox("Tema")
+        theme_row = QHBoxLayout(theme_box)
+        self.themes = QButtonGroup(self)
+        for name in style.THEMES:
+            button = QPushButton(name)
+            button.setObjectName("theme")
+            button.setCheckable(True)
+            button.setChecked(name == QApplication.instance().property("theme"))
+            button.setMinimumWidth(110)
+            self.themes.addButton(button)
+            theme_row.addWidget(button)
+        self.themes.buttonClicked.connect(self._theme_changed)
+        theme_row.addStretch()
+        layout.addWidget(theme_box)
+
         catalog = QGroupBox("Catálogo")
         catalog_layout = QHBoxLayout(catalog)
         self.catalog_path = QLabel()
@@ -1473,7 +1557,6 @@ class SettingsPage(QWidget):
         self.root_details.setWordWrap(True)
         self.root_details.setTextInteractionFlags(Qt.TextSelectableByMouse)
         roots_layout.addWidget(self.root_details)
-        root_actions = QHBoxLayout()
         self.root_buttons = {
             "registrar": _button("&Registrar pasta…", self.register_root),
             "conferir": _button("C&onferir no disco", self.refresh_root),
@@ -1483,10 +1566,13 @@ class SettingsPage(QWidget):
             "revogar": _button("Re&vogar autorização", self.revoke_root),
             "declarar": _button("&Declarar sincronização…", self.declare_root),
         }
-        for button in self.root_buttons.values():
-            root_actions.addWidget(button)
-        root_actions.addStretch(1)
-        roots_layout.addLayout(root_actions)
+        buttons = list(self.root_buttons.values())
+        for row in (buttons[:3], buttons[3:]):
+            root_actions = QHBoxLayout()
+            for button in row:
+                root_actions.addWidget(button)
+            root_actions.addStretch(1)
+            roots_layout.addLayout(root_actions)
         layout.addWidget(roots)
         self.root_rows = []
         self.busy = False
@@ -1560,6 +1646,14 @@ class SettingsPage(QWidget):
         layout.addWidget(note)
         layout.addStretch(1)
         self.show_active()
+
+    def _theme_changed(self, button):
+        name = button.text()
+        style.apply(QApplication.instance(), name)
+        try:
+            style.save_theme(name)
+        except OSError:
+            self.main.show_error("Não foi possível salvar a preferência de tema.")
 
     def set_catalog_path(self, path):
         self.catalog_path.setText(str(path))

@@ -127,7 +127,7 @@ Ações de revisão incluem aceitar, rejeitar, ajustar destino dentro de raízes
 - **Conferência de transferência.** Comparar origem e destino depois de uma execução ou entre duas pastas quaisquer, com o resultado descrito na [seção 8.8](#88-conferência-de-transferência) e exportação da lista de divergências.
 - **Configurações.** Raízes, regras, nomenclatura, categorias, exclusões, confiança e limites. Validar o YAML e mostrar alterações antes de ativar novas regras.
 - **Relatórios.** Paginar resultados e escrever CSV, JSON e XLSX sem carregar toda a seleção. Marcar campos desconhecidos e a natureza da fonte. Neutralizar fórmulas em campos de texto no CSV/XLSX, inclusive nomes iniciados por `=`, `+`, `-` ou `@`. Usar destino local escolhido e protegido. Suprimir credenciais, conteúdo e nomes de itens protegidos das exportações e logs operacionais.
-- **Visual.** Branco, cinza e preto, com foco visível, navegação por teclado e contraste para estados. O layout deve manter uso em escalas altas do Windows sem truncar informações decisivas.
+- **Visual.** A barra de título apresenta `Reorganizator Pro | Versão` e a versão do pacote. O menu lateral separa análise e organização. Em Configurações → Tema, Claro e Escuro aplicam cores de fundo, superfícies e texto com destaque azul. A preferência é local por usuário do Windows. Manter base de 16 px, foco visível, atalhos de teclado e contraste para estados, inclusive em escalas altas do Windows.
 
 ## 8. Segurança e execução
 

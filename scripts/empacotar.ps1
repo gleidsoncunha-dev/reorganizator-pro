@@ -67,8 +67,15 @@ if ($diferenca) {
 }
 
 Invoke-Etapa 'PyInstaller (onedir)' {
-    & $python -m PyInstaller --noconfirm --clean --log-level WARN `
-        --distpath $dist --workpath $trabalho (Join-Path $raiz 'packaging\reorganizator.spec')
+    # Evita coletar DLLs de programas alheios ao pacote no PATH do terminal.
+    $pathAnterior = $env:Path
+    try {
+        $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+        & $python -m PyInstaller --noconfirm --clean --log-level WARN `
+            --distpath $dist --workpath $trabalho (Join-Path $raiz 'packaging\reorganizator.spec')
+    } finally {
+        $env:Path = $pathAnterior
+    }
 }
 Invoke-Etapa 'Manual' {
     & $python (Join-Path $raiz 'scripts\manual.py') (Join-Path $raiz 'MANUAL.md') (Join-Path $pasta 'Manual.html')

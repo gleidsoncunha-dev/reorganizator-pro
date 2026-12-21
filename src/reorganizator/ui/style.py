@@ -1,95 +1,185 @@
-"""Visual em branco, cinza e preto, com base tipográfica de 16 px e foco visível."""
+"""Temas da interface. A preferência do usuário independe do catálogo."""
+
+import os
+from pathlib import Path
+from string import Template
+from tempfile import NamedTemporaryFile
 
 from PySide6.QtGui import QColor, QFont, QPalette
 
+from .icons import ASSETS
+
 BASE_PIXELS = 16
+THEMES = {
+    "Claro": {
+        "bg": "#f5f8fc",
+        "surface": "#ffffff",
+        "ink": "#172945",
+        "muted": "#536580",
+        "line": "#dce5f2",
+        "edge": "#bdcce0",
+        "soft": "#e8f1ff",
+        "accent": "#205bd3",
+        "hero": "#dbeaff",
+        "green": "#08745d",
+        "mint": "#def6ee",
+        "amber": "#97570b",
+        "sand": "#fff2db",
+        "lilac": "#f0ebff",
+        "disabled": "#66768d",
+        "focus": "#154baf",
+    },
+    "Escuro": {
+        "bg": "#121b2a",
+        "surface": "#1c283c",
+        "ink": "#edf3ff",
+        "muted": "#b2c3dc",
+        "line": "#35435a",
+        "edge": "#506483",
+        "soft": "#223c66",
+        "accent": "#98c4ff",
+        "hero": "#254778",
+        "green": "#65e6bf",
+        "mint": "#183f3b",
+        "amber": "#ffd191",
+        "sand": "#503a22",
+        "lilac": "#3b315c",
+        "disabled": "#97a9c3",
+        "focus": "#8dc6ff",
+    },
+}
 
-STYLE = """
-QWidget {
-    color: #111111; background: #ffffff;
-    font-family: "Segoe UI"; font-size: 16px;
+
+def theme_path():
+    return Path(os.environ["LOCALAPPDATA"]) / "ReorganizatorPro-Interface" / "tema.txt"
+
+
+def save_theme(value):
+    path = theme_path()
+    path.parent.mkdir(exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete_on_close=False) as temp:
+        temp.write(value.encode("utf-8"))
+        temp.close()
+        os.replace(temp.name, path)
+
+
+def current_theme():
+    try:
+        value = theme_path().read_text(encoding="utf-8").strip()
+    except OSError, UnicodeError:
+        return "Claro"
+    return value if value in THEMES else "Claro"
+
+
+STYLE = Template("""
+QWidget { color: $ink; font-family: "Segoe UI"; font-size: 16px; }
+QMainWindow, QDialog, QScrollArea, QStackedWidget, QWidget#workspace { background: $bg; }
+QLabel, QCheckBox, QRadioButton, QSplitter { background: transparent; }
+QFrame#sidebar, QWidget#menu, QStatusBar { background: $surface; }
+QFrame#sidebar { border: none; border-right: 1px solid $line; }
+QFrame#panel, QGroupBox { background: $surface; border: 1px solid $line; border-radius: 13px; }
+QGroupBox { margin-top: 13px; padding: 15px 10px 10px; font-weight: 600; }
+QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 1px 7px;
+    background: $surface; border-radius: 5px; }
+QFrame#hero {
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 $soft,stop:1 $hero);
+    border: 1px solid $line; border-radius: 14px;
 }
-QMainWindow, QDialog { background: #ffffff; }
-QLabel#notice {
-    background: #f2f2f2; border: 1px solid #c4c4c4; border-radius: 4px;
-    padding: 6px 10px;
-}
-QLabel#title { font-weight: 600; }
-QLabel#metric { font-weight: 600; }
-QLabel#error { color: #000000; font-weight: 600; }
-QGroupBox {
-    border: 1px solid #c4c4c4; border-radius: 6px; margin-top: 14px;
-    padding: 12px 10px 10px 10px; font-weight: 600;
-}
-QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
+QLabel#heading { font-size: 28px; font-weight: 700; }
+QLabel#headline { font-size: 23px; font-weight: 700; }
+QLabel#section { font-size: 18px; font-weight: 600; }
+QLabel#title, QLabel#metric, QLabel#error { font-weight: 600; }
+QLabel#subtle, QLabel#status { color: $muted; font-size: 14px; }
+QLabel#group { color: $muted; font-size: 12px; font-weight: 600; padding: 8px 10px; }
+QLabel#mode { color: $green; font-size: 14px; font-weight: 600; }
+QLabel#notice { background: $sand; color: $amber; padding: 8px; border-radius: 7px; }
+QLabel#ok, QLabel#partial, QLabel#badge { font-size: 13px; font-weight: 600;
+    padding: 4px 9px; border-radius: 10px; background: $mint; color: $green; }
+QLabel#partial { color: $amber; background: $sand; }
+QLabel#badge { color: $accent; background: $soft; }
+QLabel#files, QLabel#folders, QLabel#copies { border-radius: 12px; background: $soft; }
+QLabel#folders { background: $sand; }
+QLabel#copies { background: $lilac; }
+QFrame#divider { background: $line; border: none; }
 QPushButton {
-    background: #f2f2f2; border: 1px solid #6e6e6e; border-radius: 4px;
-    padding: 6px 14px; min-height: 22px;
+    background: $surface; border: 1px solid $edge; border-radius: 8px;
+    padding: 7px 12px; min-height: 22px; font-weight: 500;
 }
-QPushButton:hover { background: #e4e4e4; }
-QPushButton:pressed { background: #d2d2d2; }
-QPushButton:disabled { color: #8a8a8a; border-color: #c4c4c4; background: #f7f7f7; }
-QPushButton#primary { background: #111111; color: #ffffff; border-color: #111111; }
-QPushButton#primary:hover { background: #333333; }
-QPushButton#primary:disabled { background: #9a9a9a; border-color: #9a9a9a; }
+QPushButton#nav, QPushButton#link, QPushButton#recent {
+    background: transparent; border: 2px solid transparent; text-align: left;
+}
+QPushButton#nav { padding: 9px; }
+QPushButton#recent { padding: 5px 2px; }
+QPushButton#link { color: $accent; font-weight: 600; font-size: 14px; padding: 4px 6px; }
+QPushButton:hover, QPushButton#nav:hover, QPushButton#link:hover, QPushButton#recent:hover,
+QPushButton#nav:checked, QPushButton#theme:checked { background: $soft; color: $accent; }
+QPushButton#nav:checked, QPushButton#theme:checked { font-weight: 600; }
+QPushButton#theme:checked { border: 2px solid $accent; }
+QPushButton:pressed { background: $line; }
+QPushButton#primary { background: #235edc; color: white; border-color: #235edc; font-weight: 600; }
+QPushButton#primary:hover { background: #184fbc; }
+QPushButton:disabled, QPushButton#primary:disabled, QPushButton#link:disabled {
+    color: $disabled; background: $bg; border-color: $line; }
 QLineEdit, QComboBox, QSpinBox, QPlainTextEdit {
-    border: 1px solid #8a8a8a; border-radius: 4px; padding: 4px 6px; background: #ffffff;
+    border: 1px solid $edge; border-radius: 7px; padding: 6px; background: $surface;
 }
+QComboBox#context { font-size: 14px; padding: 5px; }
+QComboBox::drop-down { border: none; width: 22px; }
+QComboBox::down-arrow { image: url("$arrow"); width: 14px; height: 14px; }
+QPushButton#summary { background: transparent; border: 2px solid transparent;
+    padding: 0; text-align: left; font-size: 14px; color: $muted; }
+QPushButton#summary:hover { color: $accent; text-decoration: underline; }
+QPushButton#summary:focus { border-color: $focus; }
+QComboBox QAbstractItemView, QMenu { background: $surface; color: $ink;
+    selection-background-color: $soft; selection-color: $accent; }
 QTreeView, QTableView {
-    border: 1px solid #c4c4c4; gridline-color: #e2e2e2;
-    selection-background-color: #d9d9d9; selection-color: #000000;
-    alternate-background-color: #f7f7f7;
+    background: $surface; border: 1px solid $line; border-radius: 9px; gridline-color: $line;
+    selection-background-color: $soft; selection-color: $accent; alternate-background-color: $bg;
 }
-QTreeView::item:selected, QTableView::item:selected {
-    background: #d4d4d4; color: #000000;
-}
-QHeaderView::section {
-    background: #f2f2f2; color: #111111; border: none;
-    border-bottom: 1px solid #c4c4c4; border-right: 1px solid #e2e2e2;
-    padding: 6px; font-weight: 600;
-}
-QTabBar::tab {
-    background: #f2f2f2; border: 1px solid #c4c4c4; border-bottom: none;
-    padding: 8px 16px; margin-right: 2px;
-}
-QTabBar::tab:selected { background: #ffffff; font-weight: 600; border-color: #111111; }
-QTabWidget::pane { border: 1px solid #c4c4c4; top: -1px; }
+QTreeView::item, QTableView::item { padding: 4px; }
+QTreeView::item:selected, QTableView::item:selected { background: $soft; color: $accent; }
+QHeaderView::section { background: $bg; color: $muted; border: none;
+    border-bottom: 1px solid $line; border-right: 1px solid $line;
+    padding: 7px; font-size: 14px; font-weight: 600; }
 QScrollArea#pageScroll { border: 2px solid transparent; }
-QScrollArea#pageScroll:focus { border-color: #000000; }
-QStatusBar { background: #f2f2f2; border-top: 1px solid #c4c4c4; }
-QProgressBar { border: 1px solid #8a8a8a; border-radius: 4px; background: #ffffff; }
-QProgressBar::chunk { background: #4a4a4a; }
-
-QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus,
-QPlainTextEdit:focus, QTreeView:focus, QTableView:focus, QCheckBox:focus,
-QTabBar::tab:focus {
-    border: 2px solid #000000;
+QStatusBar { border-top: 1px solid $line; padding: 3px 10px; }
+QStatusBar::item { border: none; }
+QProgressBar { border: 1px solid $edge; border-radius: 4px; background: $surface; }
+QProgressBar::chunk { background: #235edc; }
+QPushButton:focus, QPushButton#nav:focus, QPushButton#recent:focus, QPushButton#link:focus,
+QPushButton#theme:focus, QScrollArea#pageScroll:focus, QLineEdit:focus, QComboBox:focus,
+QSpinBox:focus, QPlainTextEdit:focus, QTreeView:focus, QTableView:focus, QCheckBox:focus {
+    border: 2px solid $focus;
 }
-QCheckBox:focus { border-radius: 3px; }
-"""
+QPushButton#primary:focus { border: 2px solid $ink; }
+QToolTip { color: $ink; background: $surface; border: 1px solid $line; padding: 5px; }
+""")
 
 
-def apply(app):
-    # Fusion aplica a folha de estilo de forma igual em todas as versões do Windows.
-    app.setStyle("Fusion")
+def apply(app, theme=None):
+    if theme is None:
+        theme = current_theme()
+        app.setStyle("Fusion")
+        font = QFont("Segoe UI")
+        font.setPixelSize(BASE_PIXELS)
+        app.setFont(font)
+    colors = THEMES[theme]
     palette = QPalette()
-    for role, color in (
-        (QPalette.Window, "#ffffff"),
-        (QPalette.Base, "#ffffff"),
-        (QPalette.AlternateBase, "#f7f7f7"),
-        (QPalette.Button, "#f2f2f2"),
-        (QPalette.Text, "#111111"),
-        (QPalette.WindowText, "#111111"),
-        (QPalette.ButtonText, "#111111"),
-        (QPalette.Highlight, "#d4d4d4"),
-        (QPalette.HighlightedText, "#000000"),
-        (QPalette.ToolTipBase, "#ffffff"),
-        (QPalette.ToolTipText, "#111111"),
-        (QPalette.PlaceholderText, "#5c5c5c"),
+    for role, key in (
+        (QPalette.Window, "bg"),
+        (QPalette.Base, "surface"),
+        (QPalette.AlternateBase, "bg"),
+        (QPalette.Button, "surface"),
+        (QPalette.Text, "ink"),
+        (QPalette.WindowText, "ink"),
+        (QPalette.ButtonText, "ink"),
+        (QPalette.Highlight, "soft"),
+        (QPalette.HighlightedText, "accent"),
+        (QPalette.ToolTipBase, "surface"),
+        (QPalette.ToolTipText, "ink"),
+        (QPalette.PlaceholderText, "muted"),
     ):
-        palette.setColor(role, QColor(color))
+        palette.setColor(role, QColor(colors[key]))
     app.setPalette(palette)
-    font = QFont("Segoe UI")
-    font.setPixelSize(BASE_PIXELS)
-    app.setFont(font)
-    app.setStyleSheet(STYLE)
+    app.setStyleSheet(STYLE.substitute(colors, arrow=(ASSETS / "down.svg").as_posix()))
+    app.setProperty("theme", theme)

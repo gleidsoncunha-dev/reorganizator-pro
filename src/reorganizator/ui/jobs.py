@@ -122,7 +122,7 @@ def simulate(db, classification_id, *, states, kinds, destination=None):
 
 
 def duplicates(
-    db, classification_id, *, calculate=False, byte_limit=None, file_limit=None
+    db, classification_id, *, calculate=False, byte_limit=None, file_limit=None, page=1
 ):
     report = duplicate_report(
         db,
@@ -130,13 +130,10 @@ def duplicates(
         calculate=calculate,
         byte_limit=byte_limit,
         file_limit=file_limit,
-        limit=1,
+        limit=10,
+        page=page,
     )
-    return {
-        "classificacao_id": classification_id,
-        "totais": report["totais"],
-        "leitura": report["leitura"],
-    }
+    return report
 
 
 def revalidate(db, plan_id):

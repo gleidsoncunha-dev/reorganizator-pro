@@ -58,10 +58,10 @@ Type: filesandordirs; Name: "{app}\licencas"
 Source: "{#Origem}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Reorganizator Pro"; Filename: "{app}\reorganizator-interface.exe"; WorkingDir: "{app}"
+Name: "{group}\Reorganizator Pro"; Filename: "{app}\reorganizator-interface.exe"; WorkingDir: "{app}"; AppUserModelID: "MyUbbe.ReorganizatorPro.Desktop"
 Name: "{group}\Manual do Reorganizator Pro"; Filename: "{app}\Manual.html"
 Name: "{group}\Licenças"; Filename: "{app}\licencas"
-Name: "{autodesktop}\Reorganizator Pro"; Filename: "{app}\reorganizator-interface.exe"; WorkingDir: "{app}"; Tasks: atalho
+Name: "{autodesktop}\Reorganizator Pro"; Filename: "{app}\reorganizator-interface.exe"; WorkingDir: "{app}"; AppUserModelID: "MyUbbe.ReorganizatorPro.Desktop"; Tasks: atalho
 
 [Run]
 Filename: "{app}\reorganizator-interface.exe"; Description: "Abrir o Reorganizator Pro"; Flags: nowait postinstall skipifsilent

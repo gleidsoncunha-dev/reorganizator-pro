@@ -77,6 +77,7 @@ PACOTE = os.path.join(SPECPATH, "..", "src", "reorganizator")
 # Migrações e regras padrão, lidas por importlib.resources.
 DADOS = [
     (os.path.join(PACOTE, "migrations", "*.sql"), "reorganizator/migrations"),
+    (os.path.join(PACOTE, "ui", "*.svg"), "reorganizator/ui"),
     (os.path.join(PACOTE, "config", "*.yaml"), "reorganizator/config"),
 ]
 
@@ -121,6 +122,7 @@ interface_exe = EXE(
     [],
     exclude_binaries=True,
     name="reorganizator-interface",
+    icon=os.path.join(SPECPATH, "reorganizator.ico"),
     console=False,
     version=_versao("Reorganizator Pro", "reorganizator-interface.exe"),
     upx=False,

@@ -1,6 +1,6 @@
 # Reorganizator Pro
 
-Inventário, classificação e simulação documental local para Windows x64 com Python 3.14, com linha de comando e interface gráfica PySide6. O aplicativo importa mapas, varre origens autorizadas, registra propostas de organização, apresenta indícios de duplicidade e simula o plano de reorganização com revisão e exportação. Propostas, planos e revisões ficam no catálogo local. A execução do plano em pastas reais, inclusive no Google Drive espelhado, está especificada para a `0.2.0` na [seção 8 da SPEC](SPEC.md#8-segurança-e-execução) e ainda não foi implementada.
+Inventário, classificação e simulação documental local para Windows x64 com Python 3.14, com linha de comando e interface gráfica PySide6. O aplicativo importa mapas, varre origens autorizadas, registra propostas de organização, apresenta indícios de duplicidade e simula o plano de reorganização com revisão e exportação. Propostas, planos e revisões ficam no catálogo local. A versão de desenvolvimento inclui execução controlada, conforme a [seção 8 da SPEC](SPEC.md#8-segurança-e-execução). Até a homologação, use apenas pastas fictícias de teste.
 
 ## Executar no PowerShell
 
@@ -38,8 +38,8 @@ rodadas, com a mais antiga primeiro.
 & $reorganizatorPython -m reorganizator --formato csv comparar 1 2
 ```
 
-Na interface, selecione a rodada mais recente em **Inventário**. No
-**Painel**, use **Comparar varreduras** para escolher a rodada anterior. O
+Na interface, selecione a rodada mais recente em **Inventário**. Em
+**Visão geral**, use **Comparar varreduras** para escolher a rodada anterior. O
 resumo informa o estado de cada rodada e os totais. A comparação consulta
 somente o catálogo, por caminho relativo exato, e usa os metadados
 registrados. Quando as duas rodadas registram a impressão digital de
@@ -161,17 +161,21 @@ A interface PySide6 reúne o mesmo fluxo em uma janela: inventário, classifica�
 & $reorganizatorPython -m reorganizator.ui --catalogo 'C:\Dados\ReorganizatorPro'
 ```
 
-Após a instalação, o atalho `reorganizator-interface` abre a mesma janela sem console. A barra superior escolhe o inventário, a classificação e o plano. As abas seguem o fluxo.
+Após a instalação, o atalho `reorganizator-interface` abre a mesma janela sem console. A barra superior escolhe o inventário, a classificação e o plano. O menu lateral organiza o trabalho em Análise e Organização.
 
-- **Painel.** Importa mapas TXT, varre uma origem confirmada, pausa e retoma a varredura, classifica, consulta duplicidades, calcula hash com orçamento e simula planos. Os totais incluem arquivos, pastas, bytes conhecidos, profundidade, propostas por estado, duplicidades, conflitos e decisões. No modo mapa, bytes e pastas vazias aparecem como indisponíveis.
-- **Explorador e comparador.** Mostra a árvore atual e a proposta lado a lado, com expansão sob demanda e páginas de 200 itens. A proposta usa os destinos do plano escolhido ou, sem plano, os das regras da classificação, sem as correções do analista. A busca encontra arquivos e pastas pelo nome.
+Para testar o código local depois de preparar o ambiente Python, abra `Abrir-local.cmd` na raiz deste projeto. Ele inicia a interface sem console permanente e usa um catálogo separado em `%LOCALAPPDATA%\ReorganizatorPro-Dev8-Local`. A instalação anterior permanece independente.
+
+- **Visão geral.** Mostra a próxima ação, a quantidade de propostas ainda sem decisão e os três inventários mais recentes. Selecione uma origem recente para consultar seus detalhes. Use **Comparar varreduras** para confrontar a rodada selecionada com uma anterior compatível.
+- **Inventário.** Importe um mapa TXT ou inicie uma varredura. Acompanhe a fila, pause e retome a leitura, classifique os itens e consulte os totais do inventário, da classificação e do plano. O modo mapa informa apenas a estrutura de diretórios.
+- **Duplicidades.** Consulte os indícios e percorra os grupos de cada tipo, em páginas de até dez grupos por tipo. Calcular hash exige uma solicitação explícita com limites de leitura. O indicador de cópias exatas na Visão geral conta grupos confirmados. Um traço indica que ainda não houve consulta nessa sessão.
+- **Explorador.** Mostra a árvore atual e a proposta lado a lado, com expansão sob demanda e páginas de 200 itens. A proposta usa os destinos do plano escolhido ou, sem plano, os das regras da classificação, sem as correções do analista. A busca encontra arquivos e pastas pelo nome.
 - **Classificação.** Lista propostas com filtros por estado, revisão, cliente, departamento, exercício, competência, categoria e caminho. Permite aceitar ou rejeitar a seleção, corrigir a categoria e o destino de uma proposta e propor revisão de regra. Valores corrigidos aparecem marcados. O painel inferior mostra justificativas, a proposta das regras e o histórico de revisões.
-- **Operações.** Lista as operações do plano com situação, decisão, bloqueios e riscos. Permite revalidar, aprovar ou rejeitar a seleção ou o plano inteiro, ajustar um destino e exportar CSV, JSON ou XLSX. A aprovação revalida o plano, mostra a prévia com o código `revisao_plano` e só grava após a confirmação. O histórico mostra as revisões de cada operação.
+- **Simulação.** Lista as operações do plano com situação, decisão, bloqueios e riscos. Permite revalidar, aprovar ou rejeitar a seleção ou o plano inteiro, ajustar um destino e exportar CSV, JSON ou XLSX. A aprovação revalida o plano, mostra a prévia com o código `revisao_plano` e só grava após a confirmação. O histórico mostra as revisões de cada operação.
 - **Execução.** Sugere, marca com motivo, aprova e rejeita exclusões pela Lixeira, aprovadas à parte das movimentações. **Prévia e execução do lote…** revalida o plano e mostra contagens por tipo, bytes, transferências entre volumes com o espaço livre, o que vai para a Lixeira, riscos, bloqueadas e o código do lote. Só executa depois da confirmação e, no espelho do Drive, da confirmação de que não há envios pendentes. Durante o lote, **Pausar** e **Cancelar o resto do lote** agem depois da operação em curso. A tabela de lotes do plano mostra estado, concluídas, bloqueadas, falhas, pendentes, revertidas e tentativas em aberto, e os detalhes trazem o manifesto, os problemas e o journal. Para o lote selecionado: retomar, cancelar, recuperar, reverter com prévia e código, registrar a sincronização com o Drive e conferir a transferência.
 - **Conferência.** Confere duas pastas quaisquer ou um lote executado, lista as conferências, mostra o resumo e os itens com filtro por resultado, exporta CSV, JSON ou XLSX e sugere, no plano escolhido, a exclusão da origem já transferida.
-- **Configurações.** Mostra o catálogo e permite abrir outro. Escolhe a pasta de regras YAML e o cadastro, valida os arquivos e mostra as alterações em relação às regras padrão antes de ativá-las para a próxima classificação. Também mostra a política de exclusões. As escolhas valem para a sessão.
+- **Configurações.** Em **Tema**, escolha **Claro** ou **Escuro**. A troca é imediata e a preferência fica em `%LOCALAPPDATA%\ReorganizatorPro-Interface\tema.txt` para todas as sessões deste usuário do Windows. A tela mostra o catálogo e permite abrir outro. Escolhe a pasta de regras YAML e o cadastro, valida os arquivos e mostra as alterações em relação às regras padrão antes de ativá-las para a próxima classificação. Também mostra a política de exclusões. A seleção de regras e cadastro vale para a sessão.
 
-A pausa interrompe a pasta em leitura, que volta para a fila. Fechar a janela durante a varredura ou o lote tem o mesmo efeito: o lote para depois da operação em curso e pode ser retomado. As consultas usam uma conexão de leitura separada da conexão de trabalho e continuam respondendo durante a varredura. O visual usa base de 16 px, tons de cinza, foco visível e atalhos: `Ctrl+1` a `Ctrl+7` trocam de aba e `F5` atualiza.
+A pausa interrompe a pasta em leitura, que volta para a fila. Fechar a janela durante a varredura ou o lote tem o mesmo efeito: o lote para depois da operação em curso e pode ser retomado. As consultas usam uma conexão de leitura separada da conexão de trabalho e continuam respondendo durante a varredura. A interface usa base de 16 px e foco visível. `Ctrl+1` a `Ctrl+7` abrem Visão geral, Explorador, Classificação, Simulação, Execução, Conferência e Configurações, nessa ordem. `Ctrl+8` abre Inventário e `Ctrl+9` abre Duplicidades. `Alt+I`, `Alt+L` e `Alt+P` levam aos seletores de inventário, classificação e plano. `F5` atualiza os dados.
 
 ## Verificar o lote
 
@@ -187,7 +191,7 @@ O comando `laboratorio-migracao` cria um ambiente privado em `%LOCALAPPDATA%`,
 com três arquivos fictícios, origem e destino próprios e um catálogo separado.
 Ele executa ou reverte somente o plano gerado para esse ambiente, em NTFS local.
 Na janela principal, abra o catálogo informado em **Configurações** e selecione
-uma operação em **Operações** para consultar aprovações, migrações e reversões.
+uma operação em **Simulação** para consultar aprovações, migrações e reversões.
 
 Com a CLI instalada, execute os comandos abaixo no PowerShell. Compare as
 origens e destinos exibidos na prévia de aprovação e na prévia de execução
@@ -271,8 +275,9 @@ para repetir a medição em NTFS e o roteiro para validar o Google Drive virtual
 O instalador Windows x64 traz o aplicativo congelado com PyInstaller em modo
 `onedir`, sem exigir Python na estação. Ele instala só para o usuário, sem
 elevação, em `%LOCALAPPDATA%\Programs\Reorganizator Pro`, com atalhos para a
-interface, o [manual](MANUAL.md) e as licenças. A versão distribuída é
-somente leitura: o comando `laboratorio-migracao` fica fora do pacote.
+interface, o [manual](MANUAL.md) e as licenças. O pacote de desenvolvimento
+0.2 inclui execução controlada para homologação com dados fictícios.
+O comando `laboratorio-migracao` fica fora do pacote.
 
 Para gerar o instalador, é preciso o Python 3.14 x64 (`py -V:3.14`) e o
 Inno Setup 6 (`ISCC.exe`):
